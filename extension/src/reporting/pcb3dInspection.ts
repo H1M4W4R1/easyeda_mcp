@@ -1,3 +1,4 @@
+import { optionalMilToMm } from "../pcbUnits.js";
 import { apiError, numeric, optionalCall, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
 import type { EasyEdaApi } from "../types.js";
@@ -244,8 +245,8 @@ export async function inspectPcb3d(
     const primitiveId = String(getProp(comp, "getState_PrimitiveId", ["primitiveId", "id", "uuid"]) ?? "");
     const designator = String(getProp(comp, "getState_Designator", ["designator", "name", "prefix"]) ?? "");
     const footprint = String(getProp(comp, "getState_Footprint", ["footprint", "package", "packageName"]) ?? "");
-    const x = numeric(getProp(comp, "getState_X", ["x", "centerX"])) ?? 0;
-    const y = numeric(getProp(comp, "getState_Y", ["y", "centerY"])) ?? 0;
+    const x = optionalMilToMm(numeric(getProp(comp, "getState_X", ["x", "centerX"]))) ?? 0;
+    const y = optionalMilToMm(numeric(getProp(comp, "getState_Y", ["y", "centerY"]))) ?? 0;
     const rotation = numeric(getProp(comp, "getState_Rotation", ["rotation", "angle"])) ?? 0;
     const rawLayer = getProp(comp, "getState_Layer", ["layer", "layerId"]) ?? 1;
 
@@ -306,10 +307,10 @@ export async function inspectPcb3d(
 
     // Dimensions for 3D bounding box
     const width =
-      numeric(getProp(comp, "getState_Width", ["width", "w"])) ??
+      optionalMilToMm(numeric(getProp(comp, "getState_Width", ["width", "w"]))) ??
       (footprint.includes("0805") ? 1.25 : footprint.includes("0603") ? 0.8 : 5.0);
     const length =
-      numeric(getProp(comp, "getState_Length", ["length", "l", "height"])) ??
+      optionalMilToMm(numeric(getProp(comp, "getState_Length", ["length", "l", "height"]))) ??
       (footprint.includes("0805") ? 2.0 : footprint.includes("0603") ? 1.6 : 5.0);
 
     const minX = Math.round((x - width / 2) * 100) / 100;

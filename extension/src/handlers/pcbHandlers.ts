@@ -1,3 +1,4 @@
+import { milToMm } from "../pcbUnits.js";
 import {
   apiError,
   ensureApi,
@@ -376,7 +377,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       for (const name of names) {
         const len = await optionalCall(() => eda.pcb_Net.getNetLength(name));
         if (typeof len === "number") {
-          netLengths[name] = len;
+          netLengths[name] = milToMm(len);
         }
       }
     }
@@ -427,7 +428,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       completionPercent,
       unroutedNetNames: sanitize(unroutedNetNames),
       netNames: sanitize(names),
-      ...(netLengths ? { netLengths } : {})
+      ...(netLengths ? { netLengths, netLengthUnit: "mm" } : {})
     };
   }
 

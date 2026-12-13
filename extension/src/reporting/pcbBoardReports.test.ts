@@ -13,32 +13,32 @@ describe("pcbBoardReports", () => {
     getState_PrimitiveId: () => "comp-u1",
     getState_Designator: () => "U1",
     getState_Footprint: () => "SOIC-8",
-    getState_X: () => 20,
-    getState_Y: () => 20,
-    getState_Width: () => 6,
-    getState_Height: () => 5,
+    getState_X: () => 20 / 0.0254,
+    getState_Y: () => 20 / 0.0254,
+    getState_Width: () => 6 / 0.0254,
+    getState_Height: () => 5 / 0.0254,
     layer: 1,
     getState_Pins: () => [
       {
         getState_PrimitiveId: () => "pad-u1-1",
         getState_PadNumber: () => "1",
         getState_Net: () => "GND",
-        getState_X: () => 18,
-        getState_Y: () => 18
+        getState_X: () => 18 / 0.0254,
+        getState_Y: () => 18 / 0.0254
       },
       {
         getState_PrimitiveId: () => "pad-u1-2",
         getState_PadNumber: () => "2",
         getState_Net: () => "VCC_3V3",
-        getState_X: () => 18,
-        getState_Y: () => 22
+        getState_X: () => 18 / 0.0254,
+        getState_Y: () => 22 / 0.0254
       },
       {
         getState_PrimitiveId: () => "pad-u1-3",
         getState_PadNumber: () => "3",
         getState_Net: () => "RESET",
-        getState_X: () => 22,
-        getState_Y: () => 18
+        getState_X: () => 22 / 0.0254,
+        getState_Y: () => 18 / 0.0254
       }
     ]
   };
@@ -47,25 +47,25 @@ describe("pcbBoardReports", () => {
     getState_PrimitiveId: () => "comp-r1",
     getState_Designator: () => "R1",
     getState_Footprint: () => "R0805",
-    getState_X: () => 40,
-    getState_Y: () => 20,
-    getState_Width: () => 2,
-    getState_Height: () => 1.25,
+    getState_X: () => 40 / 0.0254,
+    getState_Y: () => 20 / 0.0254,
+    getState_Width: () => 2 / 0.0254,
+    getState_Height: () => 1.25 / 0.0254,
     layer: 1,
     getState_Pins: () => [
       {
         getState_PrimitiveId: () => "pad-r1-1",
         getState_PadNumber: () => "1",
         getState_Net: () => "VCC_3V3",
-        getState_X: () => 39,
-        getState_Y: () => 20
+        getState_X: () => 39 / 0.0254,
+        getState_Y: () => 20 / 0.0254
       },
       {
         getState_PrimitiveId: () => "pad-r1-2",
         getState_PadNumber: () => "2",
         getState_Net: () => "RESET",
-        getState_X: () => 41,
-        getState_Y: () => 20
+        getState_X: () => 41 / 0.0254,
+        getState_Y: () => 20 / 0.0254
       }
     ]
   };
@@ -74,10 +74,10 @@ describe("pcbBoardReports", () => {
     getState_PrimitiveId: () => "comp-r2",
     getState_Designator: () => "R2",
     getState_Footprint: () => "R0805",
-    getState_X: () => 40.5, // Intentionally close to R1 (0.5mm center dist, bounding boxes overlap!)
-    getState_Y: () => 20,
-    getState_Width: () => 2,
-    getState_Height: () => 1.25,
+    getState_X: () => 40.5 / 0.0254, // Intentionally close to R1 (0.5mm center dist, bounding boxes overlap!)
+    getState_Y: () => 20 / 0.0254,
+    getState_Width: () => 2 / 0.0254,
+    getState_Height: () => 1.25 / 0.0254,
     layer: 1,
     getState_Pins: () => []
   };
@@ -86,10 +86,10 @@ describe("pcbBoardReports", () => {
     getState_PrimitiveId: () => "comp-unplaced",
     getState_Designator: () => "C1",
     getState_Footprint: () => "C0603",
-    getState_X: () => 500, // Outside 100x100 board outline
-    getState_Y: () => 500,
-    getState_Width: () => 1.6,
-    getState_Height: () => 0.8,
+    getState_X: () => 500 / 0.0254, // Outside 100x100 board outline
+    getState_Y: () => 500 / 0.0254,
+    getState_Width: () => 1.6 / 0.0254,
+    getState_Height: () => 0.8 / 0.0254,
     layer: 1,
     getState_Pins: () => []
   };
@@ -98,18 +98,18 @@ describe("pcbBoardReports", () => {
     getState_PrimitiveId: () => "trk-1",
     getState_Net: () => "GND",
     getState_Layer: () => 1,
-    getState_LineWidth: () => 0.254,
-    getState_StartX: () => 18,
-    getState_StartY: () => 18,
-    getState_EndX: () => 30,
-    getState_EndY: () => 18
+    getState_LineWidth: () => 0.254 / 0.0254,
+    getState_StartX: () => 18 / 0.0254,
+    getState_StartY: () => 18 / 0.0254,
+    getState_EndX: () => 30 / 0.0254,
+    getState_EndY: () => 18 / 0.0254
   };
 
   const mockVia1 = {
     getState_PrimitiveId: () => "via-1",
     getState_Net: () => "GND",
-    getState_X: () => 30,
-    getState_Y: () => 18
+    getState_X: () => 30 / 0.0254,
+    getState_Y: () => 18 / 0.0254
   };
 
   const mockZone1 = {
@@ -117,10 +117,10 @@ describe("pcbBoardReports", () => {
     getState_Net: () => "GND",
     getState_Layer: () => 1,
     getState_Points: () => [
-      { x: 0, y: 0 },
-      { x: 100, y: 0 },
-      { x: 100, y: 100 },
-      { x: 0, y: 100 }
+      { x: 0 / 0.0254, y: 0 / 0.0254 },
+      { x: 100 / 0.0254, y: 0 / 0.0254 },
+      { x: 100 / 0.0254, y: 100 / 0.0254 },
+      { x: 0 / 0.0254, y: 100 / 0.0254 }
     ]
   };
 
@@ -150,10 +150,38 @@ describe("pcbBoardReports", () => {
       pcb_PrimitiveLine: {
         getAll: vi.fn(async () => [
           // Board outline rectangle 0,0 to 100,100
-          { layer: 11, getState_Layer: () => 11, startX: 0, startY: 0, endX: 100, endY: 0 },
-          { layer: 11, getState_Layer: () => 11, startX: 100, startY: 0, endX: 100, endY: 100 },
-          { layer: 11, getState_Layer: () => 11, startX: 100, startY: 100, endX: 0, endY: 100 },
-          { layer: 11, getState_Layer: () => 11, startX: 0, startY: 100, endX: 0, endY: 0 }
+          {
+            layer: 11,
+            getState_Layer: () => 11,
+            startX: 0 / 0.0254,
+            startY: 0 / 0.0254,
+            endX: 100 / 0.0254,
+            endY: 0 / 0.0254
+          },
+          {
+            layer: 11,
+            getState_Layer: () => 11,
+            startX: 100 / 0.0254,
+            startY: 0 / 0.0254,
+            endX: 100 / 0.0254,
+            endY: 100 / 0.0254
+          },
+          {
+            layer: 11,
+            getState_Layer: () => 11,
+            startX: 100 / 0.0254,
+            startY: 100 / 0.0254,
+            endX: 0 / 0.0254,
+            endY: 100 / 0.0254
+          },
+          {
+            layer: 11,
+            getState_Layer: () => 11,
+            startX: 0 / 0.0254,
+            startY: 100 / 0.0254,
+            endX: 0 / 0.0254,
+            endY: 0 / 0.0254
+          }
         ])
       },
       ...overrides
@@ -185,10 +213,10 @@ describe("pcbBoardReports", () => {
         {
           getState_PrimitiveId: () => "ratsnest-1",
           getState_Net: () => "RESET",
-          getState_StartX: () => 22,
-          getState_StartY: () => 18,
-          getState_EndX: () => 41,
-          getState_EndY: () => 20
+          getState_StartX: () => 22 / 0.0254,
+          getState_StartY: () => 18 / 0.0254,
+          getState_EndX: () => 41 / 0.0254,
+          getState_EndY: () => 20 / 0.0254
         }
       ];
 

@@ -2,6 +2,24 @@
 
 EasyEDA Pro MCP exposes **76 tools** across 9 categories. All inspection, tracing, navigation, and export tools are read-only (`readOnlyHint: true`).
 
+## PCB measurement units
+
+PCB primitive APIs store canvas coordinates and lengths in mil independently of the editor display unit ([EasyEDA API guide](https://prodocs.easyeda.com/en/api/guide/)). MCP tools convert at the API boundary:
+
+| Tool family | Public measurements |
+| --- | --- |
+| Component moves, pads, tracks and vias | Native mil |
+| Board outline, copper zones and keepouts | mm; area in mm² |
+| Routing-status lengths, airwires, placement and net reports | mm; area in mm²; tolerances in mm |
+| Net classes, differential pairs and length groups | mm; impedance in ohms |
+| 3D inspection | Canvas X/Y and footprint extents converted to mm; mechanical model heights, stack thickness and explicit `*Mm` fields remain mm |
+| External import | Preview geometry in mm; converted to mil for primitive creation |
+| Pick-and-place and DXF export | Requested unit passed to the native exporter |
+| Raw payloads and native DRC rule dictionaries | Native API values; no blanket conversion |
+
+JSON imports accept a top-level `unit` (or `units`) of `mm`, `mil`, `inch` or `um`, defaulting to `mm`. SES imports use the file resolution. DXF imports honor `$INSUNITS`; absent or unitless headers retain the mm default. Unsupported declared units are rejected. Raw EasyEDA source files are not the simplified router/layout JSON format.
+
+
 ## Tool Catalog
 
 - **[Status & Context](#status-context)** (4 tools)
@@ -587,7 +605,7 @@ Analyzes the physical routing progress of the active PCB, calculating the comple
 
 **Scope:** PCB RPC (`readOnlyHint: true`, default timeout: `30000` ms)
 
-Lists normalized components placed on the active PCB layout with designator, footprint, placement layer, coordinates (`x`, `y` in mm), rotation angle, lock state, and side (`top` / `bottom`). Supports optional inclusion of pad summaries and custom properties.
+Lists normalized components placed on the active PCB layout with designator, footprint, placement layer, coordinates (`x`, `y` in mil), rotation angle, lock state, and side (`top` / `bottom`). Supports optional inclusion of pad summaries and custom properties.
 
 **Parameters:**
 - **`query`** (`string`, _optional_): Filter by designator, footprint, value, or primitive ID.

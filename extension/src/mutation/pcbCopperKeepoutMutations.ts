@@ -1,3 +1,4 @@
+import { milToMm, optionalMilToMm, optionalMmToMil, pointsToMil } from "../pcbUnits.js";
 import {
   apiError,
   ensureApi,
@@ -155,10 +156,10 @@ function computeBounds(points: Array<{ x: number; y: number }>) {
   const minY = Math.min(...points.map((p) => p.y));
   const maxY = Math.max(...points.map((p) => p.y));
   return {
-    minX,
-    minY,
-    maxX,
-    maxY,
+    minX: Number(minX.toFixed(4)),
+    minY: Number(minY.toFixed(4)),
+    maxX: Number(maxX.toFixed(4)),
+    maxY: Number(maxY.toFixed(4)),
     width: Number((maxX - minX).toFixed(4)),
     height: Number((maxY - minY).toFixed(4))
   };
@@ -172,7 +173,9 @@ export function normalizeCopperZone(raw: unknown, includeRaw = false): Normalize
 
   const net = stringOrUndefined(getProp(raw, "getState_Net", ["net", "netName"]));
   const layer = getProp(raw, "getState_Layer", ["layer", "layerId"]) ?? 1;
-  const clearance = numeric(getProp(raw, "getState_Clearance", ["clearance", "clearanceWidth", "spacing"]));
+  const clearance = optionalMilToMm(
+    numeric(getProp(raw, "getState_Clearance", ["clearance", "clearanceWidth", "spacing"]))
+  );
   const fillType =
     stringOrUndefined(
       getProp(raw, ["getState_FillType", "getState_FillStyle"], ["fillType", "fillStyle", "fill", "pourType"])
@@ -185,7 +188,7 @@ export function normalizeCopperZone(raw: unknown, includeRaw = false): Normalize
     ["getState_Path", "getState_Points", "getState_Contour"],
     ["path", "points", "coordinates", "contour"]
   );
-  const points = parsePoints(rawPath);
+  const points = parsePoints(rawPath).map(({ x, y }) => ({ x: milToMm(x), y: milToMm(y) }));
   const bounds = computeBounds(points);
 
   return {
@@ -219,7 +222,7 @@ export function normalizeKeepout(raw: unknown, includeRaw = false): NormalizedKe
     ["getState_Path", "getState_Points", "getState_Contour"],
     ["path", "points", "coordinates", "contour"]
   );
-  const points = parsePoints(rawPath);
+  const points = parsePoints(rawPath).map(({ x, y }) => ({ x: milToMm(x), y: milToMm(y) }));
   const bounds = computeBounds(points);
 
   return {
@@ -718,8 +721,8 @@ export async function executePcbCopperKeepoutMutation(
         const res = await eda.pcb_PrimitiveCopperArea.create({
           net: op.net,
           layer: op.layer,
-          path: op.points,
-          clearance: op.clearance,
+          path: pointsToMil(op.points),
+          clearance: optionalMmToMil(op.clearance),
           fillType: op.fillType
         });
         createdId = stringOrUndefined(
@@ -731,8 +734,8 @@ export async function executePcbCopperKeepoutMutation(
           type: "copperArea",
           layer: op.layer,
           net: op.net,
-          path: op.points,
-          clearance: op.clearance
+          path: pointsToMil(op.points),
+          clearance: optionalMmToMil(op.clearance)
         });
         createdId = stringOrUndefined(
           getProp(res, "getState_PrimitiveId", ["primitiveId", "id", "uuid"]) ??
@@ -767,9 +770,9 @@ export async function executePcbCopperKeepoutMutation(
 
     if (op.action === "modify") {
       if (eda.pcb_PrimitiveCopperArea?.modify) {
-        await eda.pcb_PrimitiveCopperArea.modify(op.zoneId, op.properties);
+        await eda.pcb_PrimitiveCopperArea.modify(op.zoneId, nativeAreaProperties(op.properties));
       } else if (eda.pcb_PrimitiveRegion?.modify) {
-        await eda.pcb_PrimitiveRegion.modify(op.zoneId, op.properties);
+        await eda.pcb_PrimitiveRegion.modify(op.zoneId, nativeAreaProperties(op.properties));
       } else {
         ensureApi("pcb_PrimitiveCopperArea", "modify", eda);
       }
@@ -853,7 +856,7 @@ export async function executePcbCopperKeepoutMutation(
       if (eda.pcb_PrimitiveKeepout?.create) {
         const res = await eda.pcb_PrimitiveKeepout.create({
           layer: op.layer,
-          path: op.points,
+          path: pointsToMil(op.points),
           keepoutType: op.keepoutType
         });
         createdId = stringOrUndefined(
@@ -864,7 +867,7 @@ export async function executePcbCopperKeepoutMutation(
         const res = await eda.pcb_PrimitiveRegion.create({
           type: "keepout",
           layer: op.layer,
-          path: op.points,
+          path: pointsToMil(op.points),
           keepoutType: op.keepoutType
         });
         createdId = stringOrUndefined(
@@ -899,9 +902,9 @@ export async function executePcbCopperKeepoutMutation(
 
     if (op.action === "modify") {
       if (eda.pcb_PrimitiveKeepout?.modify) {
-        await eda.pcb_PrimitiveKeepout.modify(op.keepoutId, op.properties);
+        await eda.pcb_PrimitiveKeepout.modify(op.keepoutId, nativeAreaProperties(op.properties));
       } else if (eda.pcb_PrimitiveRegion?.modify) {
-        await eda.pcb_PrimitiveRegion.modify(op.keepoutId, op.properties);
+        await eda.pcb_PrimitiveRegion.modify(op.keepoutId, nativeAreaProperties(op.properties));
       } else {
         ensureApi("pcb_PrimitiveKeepout", "modify", eda);
       }
@@ -951,4 +954,16 @@ export async function executePcbCopperKeepoutMutation(
   }
 
   throw apiError("invalid_parameters", "Unsupported operation for copper/keepout execution.");
+}
+
+function nativeAreaProperties(properties: {
+  points?: Array<{ x: number; y: number }>;
+  clearance?: number;
+}): Record<string, unknown> {
+  const { points, ...rest } = properties;
+  return {
+    ...rest,
+    ...(rest.clearance !== undefined ? { clearance: optionalMmToMil(rest.clearance) } : {}),
+    ...(points ? { path: pointsToMil(points) } : {})
+  };
 }

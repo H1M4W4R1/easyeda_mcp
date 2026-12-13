@@ -295,15 +295,21 @@ describe("pcbExternalImportMutations", () => {
         1,
         track.net,
         track.layer,
-        track.startX,
-        track.startY,
-        track.endX,
-        track.endY,
-        track.width,
+        track.startX / 0.0254,
+        track.startY / 0.0254,
+        track.endX / 0.0254,
+        track.endY / 0.0254,
+        track.width / 0.0254,
         false
       );
       const via = parsed.vias[0];
-      expect(api.pcb_PrimitiveVia.create).toHaveBeenCalledWith(via.net, via.x, via.y, via.hole, via.diameter);
+      expect(api.pcb_PrimitiveVia.create).toHaveBeenCalledWith(
+        via.net,
+        via.x / 0.0254,
+        via.y / 0.0254,
+        via.hole / 0.0254,
+        via.diameter / 0.0254
+      );
       expect(res.readback).toMatchObject({
         createdTracksCount: 3,
         createdViasCount: 1,
@@ -353,10 +359,10 @@ describe("pcbExternalImportMutations", () => {
       expect(createdVias[0].net).toBe("GND");
       expect(createdVias[0]).toEqual({
         net: parsed.vias[0].net,
-        x: parsed.vias[0].x,
-        y: parsed.vias[0].y,
-        holeDiameter: parsed.vias[0].hole,
-        diameter: parsed.vias[0].diameter
+        x: parsed.vias[0].x / 0.0254,
+        y: parsed.vias[0].y / 0.0254,
+        holeDiameter: parsed.vias[0].hole / 0.0254,
+        diameter: parsed.vias[0].diameter / 0.0254
       });
     });
 

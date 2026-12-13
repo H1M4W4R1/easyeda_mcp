@@ -1,3 +1,4 @@
+import { mmToMil } from "../pcbUnits.js";
 import { apiError, isRecord, numeric, optionalCall, stringOrUndefined, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity, type DocumentIdentity } from "../identity.js";
 import { extensionMutations } from "./mutationManager.js";
@@ -587,8 +588,8 @@ export async function executeSchematicPcbSyncMutation(
       createdResult = await eda.pcb_Document.create({
         name: op.boardName,
         layerCount: op.layerCount,
-        width: op.width,
-        height: op.height
+        width: mmToMil(op.width),
+        height: mmToMil(op.height)
       });
     } else if (eda.sch_Document?.createPcb) {
       createdResult = await eda.sch_Document.createPcb(op.boardName);

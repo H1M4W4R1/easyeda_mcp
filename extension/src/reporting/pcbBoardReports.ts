@@ -1,3 +1,4 @@
+import { milToMm, optionalMilToMm } from "../pcbUnits.js";
 import { apiError, numeric, optionalCall, stringOrUndefined, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
 import { getBoardOutlineSummary } from "../mutation/pcbOutlineMutations.js";
@@ -272,10 +273,12 @@ export async function generatePcbAirwiresReport(
           const net = String(getProp(item, ["getState_Net", "getState_NetName"], ["net", "netName"]) ?? "");
           if (netFilter && net.toLowerCase() !== netFilter) continue;
 
-          const startX = numeric(getProp(item, ["getState_StartX", "getState_X1"], ["startX", "x1", "x"])) ?? 0;
-          const startY = numeric(getProp(item, ["getState_StartY", "getState_Y1"], ["startY", "y1", "y"])) ?? 0;
-          const endX = numeric(getProp(item, ["getState_EndX", "getState_X2"], ["endX", "x2"])) ?? 0;
-          const endY = numeric(getProp(item, ["getState_EndY", "getState_Y2"], ["endY", "y2"])) ?? 0;
+          const startX =
+            optionalMilToMm(numeric(getProp(item, ["getState_StartX", "getState_X1"], ["startX", "x1", "x"]))) ?? 0;
+          const startY =
+            optionalMilToMm(numeric(getProp(item, ["getState_StartY", "getState_Y1"], ["startY", "y1", "y"]))) ?? 0;
+          const endX = optionalMilToMm(numeric(getProp(item, ["getState_EndX", "getState_X2"], ["endX", "x2"]))) ?? 0;
+          const endY = optionalMilToMm(numeric(getProp(item, ["getState_EndY", "getState_Y2"], ["endY", "y2"]))) ?? 0;
           const id = String(getProp(item, "getState_PrimitiveId", ["primitiveId", "id"]) ?? `airwire-${i + 1}`);
 
           const d = distance({ x: startX, y: startY }, { x: endX, y: endY });
@@ -317,8 +320,8 @@ export async function generatePcbAirwiresReport(
           const net = String(getProp(pin, ["getState_Net", "getState_NetName"], ["net", "netName"]) ?? "");
           if (!net || (netFilter && net.toLowerCase() !== netFilter)) continue;
 
-          const px = numeric(getProp(pin, "getState_X", ["x", "centerX"]));
-          const py = numeric(getProp(pin, "getState_Y", ["y", "centerY"]));
+          const px = optionalMilToMm(numeric(getProp(pin, "getState_X", ["x", "centerX"])));
+          const py = optionalMilToMm(numeric(getProp(pin, "getState_Y", ["y", "centerY"])));
           const padNum = String(getProp(pin, "getState_PadNumber", ["padNumber", "number", "name"]) ?? "");
           const pId = String(getProp(pin, "getState_PrimitiveId", ["primitiveId", "id"]) ?? "");
 
@@ -344,8 +347,8 @@ export async function generatePcbAirwiresReport(
         const net = String(getProp(pad, ["getState_Net", "getState_NetName"], ["net", "netName"]) ?? "");
         if (!net || (netFilter && net.toLowerCase() !== netFilter)) continue;
 
-        const px = numeric(getProp(pad, "getState_X", ["x", "centerX"]));
-        const py = numeric(getProp(pad, "getState_Y", ["y", "centerY"]));
+        const px = optionalMilToMm(numeric(getProp(pad, "getState_X", ["x", "centerX"])));
+        const py = optionalMilToMm(numeric(getProp(pad, "getState_Y", ["y", "centerY"])));
         const padNum = String(getProp(pad, "getState_PadNumber", ["padNumber", "number"]) ?? "");
         const pId = String(getProp(pad, "getState_PrimitiveId", ["primitiveId", "id"]) ?? "");
 
@@ -461,7 +464,7 @@ export async function generatePcbPlacementReport(
   const boardMarginTolerance = numeric(params.boardMarginTolerance) ?? 1.0;
 
   // Board outline for density and boundary check
-  const outlineSummary = await getBoardOutlineSummary(api);
+  const outlineSummary = await getBoardOutlineSummary(api, { units: "mm" });
   const boardAreaMm2 =
     outlineSummary.exists && (outlineSummary.estimatedArea || (outlineSummary as any).area)
       ? outlineSummary.estimatedArea || (outlineSummary as any).area
@@ -488,8 +491,8 @@ export async function generatePcbPlacementReport(
           ? "bottom"
           : "unknown";
 
-    const x = numeric(getProp(comp, "getState_X", ["x", "centerX"]));
-    const y = numeric(getProp(comp, "getState_Y", ["y", "centerY"]));
+    const x = optionalMilToMm(numeric(getProp(comp, "getState_X", ["x", "centerX"])));
+    const y = optionalMilToMm(numeric(getProp(comp, "getState_Y", ["y", "centerY"])));
     const rotation = numeric(getProp(comp, "getState_Rotation", ["rotation", "angle"])) ?? 0;
 
     // Determine dimensions from component properties or pins
@@ -497,16 +500,16 @@ export async function generatePcbPlacementReport(
       typeof (comp as any).getState_Pins === "function" ? (comp as any).getState_Pins() : (comp.pins ?? comp.pads ?? [])
     );
 
-    let width = numeric(getProp(comp, "getState_Width", ["width"])) ?? 0;
-    let height = numeric(getProp(comp, "getState_Height", ["height"])) ?? 0;
+    let width = optionalMilToMm(numeric(getProp(comp, "getState_Width", ["width"]))) ?? 0;
+    let height = optionalMilToMm(numeric(getProp(comp, "getState_Height", ["height"]))) ?? 0;
 
     if ((!width || !height) && pins.length > 0) {
       // Estimate from pin extents
       const xs: number[] = [];
       const ys: number[] = [];
       for (const pin of pins) {
-        const px = numeric(getProp(pin, "getState_X", ["x"]));
-        const py = numeric(getProp(pin, "getState_Y", ["y"]));
+        const px = optionalMilToMm(numeric(getProp(pin, "getState_X", ["x"])));
+        const py = optionalMilToMm(numeric(getProp(pin, "getState_Y", ["y"])));
         if (px !== undefined) xs.push(px);
         if (py !== undefined) ys.push(py);
       }
@@ -698,7 +701,7 @@ export async function generatePcbNetReport(
     const cur = tracksByNet.get(trk.net) ?? { count: 0, length: 0 };
     tracksByNet.set(trk.net, {
       count: cur.count + 1,
-      length: cur.length + (trk.length ?? 0)
+      length: cur.length + milToMm(trk.length ?? 0)
     });
   }
 

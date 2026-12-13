@@ -1,3 +1,4 @@
+import { milToMm, optionalMilToMm, optionalMmToMil, lengthPropertiesToMil } from "../pcbUnits.js";
 import {
   apiError,
   ensureApi,
@@ -185,10 +186,14 @@ export async function fetchPcbNetClasses(
         if (!name) continue;
 
         const nets = toArray(getProp(item, ["getState_Nets", "getNets"], ["nets", "netNames"])).map(String);
-        const routingWidth = numeric(getProp(item, "getState_RoutingWidth", ["routingWidth", "trackWidth", "width"]));
-        const clearance = numeric(getProp(item, "getState_Clearance", ["clearance", "spacing"]));
-        const viaDiameter = numeric(getProp(item, "getState_ViaDiameter", ["viaDiameter", "viaSize"]));
-        const viaHoleDiameter = numeric(getProp(item, "getState_ViaHoleDiameter", ["viaHoleDiameter", "viaDrill"]));
+        const routingWidth = optionalMilToMm(
+          numeric(getProp(item, "getState_RoutingWidth", ["routingWidth", "trackWidth", "width"]))
+        );
+        const clearance = optionalMilToMm(numeric(getProp(item, "getState_Clearance", ["clearance", "spacing"])));
+        const viaDiameter = optionalMilToMm(numeric(getProp(item, "getState_ViaDiameter", ["viaDiameter", "viaSize"])));
+        const viaHoleDiameter = optionalMilToMm(
+          numeric(getProp(item, "getState_ViaHoleDiameter", ["viaHoleDiameter", "viaDrill"]))
+        );
 
         classes.push({
           name,
@@ -218,10 +223,10 @@ export async function fetchPcbNetClasses(
         if (!name) continue;
 
         const nets = toArray(rule.nets ?? rule.netNames ?? (rule.net ? [rule.net] : [])).map(String);
-        const routingWidth = numeric(rule.trackWidth ?? rule.routingWidth ?? rule.width);
-        const clearance = numeric(rule.clearance ?? rule.spacing);
-        const viaDiameter = numeric(rule.viaDiameter ?? rule.viaSize);
-        const viaHoleDiameter = numeric(rule.viaHoleDiameter ?? rule.viaDrill);
+        const routingWidth = optionalMilToMm(numeric(rule.trackWidth ?? rule.routingWidth ?? rule.width));
+        const clearance = optionalMilToMm(numeric(rule.clearance ?? rule.spacing));
+        const viaDiameter = optionalMilToMm(numeric(rule.viaDiameter ?? rule.viaSize));
+        const viaHoleDiameter = optionalMilToMm(numeric(rule.viaHoleDiameter ?? rule.viaDrill));
 
         classes.push({
           name,
@@ -268,14 +273,14 @@ export async function fetchPcbDifferentialPairs(
   const trackLengthsByNet = new Map<string, number>();
   for (const trk of tracks) {
     if (!trk.net) continue;
-    trackLengthsByNet.set(trk.net, (trackLengthsByNet.get(trk.net) ?? 0) + (trk.length ?? 0));
+    trackLengthsByNet.set(trk.net, (trackLengthsByNet.get(trk.net) ?? 0) + milToMm(trk.length ?? 0));
   }
 
   // Helper to query single net length via pcb_Net if available
   const getNetPhysicalLength = async (netName: string): Promise<number | undefined> => {
     if (eda.pcb_Net?.getNetLength) {
       const len = await optionalCall(() => eda.pcb_Net.getNetLength(netName));
-      if (typeof len === "number") return Number(len.toFixed(4));
+      if (typeof len === "number") return Number(milToMm(len).toFixed(4));
     }
     const fromTracks = trackLengthsByNet.get(netName);
     return fromTracks !== undefined ? Number(fromTracks.toFixed(4)) : undefined;
@@ -297,11 +302,14 @@ export async function fetchPcbDifferentialPairs(
         if (!name || !positiveNet || !negativeNet) continue;
 
         const targetImpedance = numeric(getProp(item, "getState_TargetImpedance", ["targetImpedance", "impedance"]));
-        const traceWidth = numeric(getProp(item, "getState_TraceWidth", ["traceWidth", "width"]));
-        const differentialGap = numeric(
-          getProp(item, "getState_DifferentialGap", ["differentialGap", "gap", "spacing"])
+        const traceWidth = optionalMilToMm(numeric(getProp(item, "getState_TraceWidth", ["traceWidth", "width"])));
+        const differentialGap = optionalMilToMm(
+          numeric(getProp(item, "getState_DifferentialGap", ["differentialGap", "gap", "spacing"]))
         );
-        const tol = numeric(getProp(item, "getState_Tolerance", ["tolerance", "toleranceMm"])) ?? defaultTolerance;
+        const tol =
+          optionalMilToMm(numeric(getProp(item, "getState_Tolerance", ["tolerance"]))) ??
+          numeric((item as any).toleranceMm) ??
+          defaultTolerance;
 
         const posLen = await getNetPhysicalLength(positiveNet);
         const negLen = await getNetPhysicalLength(negativeNet);
@@ -416,13 +424,13 @@ export async function fetchPcbLengthGroups(
   const trackLengthsByNet = new Map<string, number>();
   for (const trk of tracks) {
     if (!trk.net) continue;
-    trackLengthsByNet.set(trk.net, (trackLengthsByNet.get(trk.net) ?? 0) + (trk.length ?? 0));
+    trackLengthsByNet.set(trk.net, (trackLengthsByNet.get(trk.net) ?? 0) + milToMm(trk.length ?? 0));
   }
 
   const getNetPhysicalLength = async (netName: string): Promise<number> => {
     if (eda.pcb_Net?.getNetLength) {
       const len = await optionalCall(() => eda.pcb_Net.getNetLength(netName));
-      if (typeof len === "number") return Number(len.toFixed(4));
+      if (typeof len === "number") return Number(milToMm(len).toFixed(4));
     }
     const fromTracks = trackLengthsByNet.get(netName);
     return fromTracks !== undefined ? Number(fromTracks.toFixed(4)) : 0;
@@ -439,8 +447,13 @@ export async function fetchPcbLengthGroups(
         const nets = toArray(getProp(item, ["getState_Nets", "getNets"], ["nets", "netNames"])).map(String);
         if (!name || nets.length === 0) continue;
 
-        const tol = numeric(getProp(item, "getState_Tolerance", ["tolerance", "toleranceMm"])) ?? defaultTolerance;
-        const targetLen = numeric(getProp(item, "getState_TargetLength", ["targetLength", "targetLengthMm"]));
+        const tol =
+          optionalMilToMm(numeric(getProp(item, "getState_Tolerance", ["tolerance"]))) ??
+          numeric((item as any).toleranceMm) ??
+          defaultTolerance;
+        const targetLen =
+          optionalMilToMm(numeric(getProp(item, "getState_TargetLength", ["targetLength"]))) ??
+          numeric((item as any).targetLengthMm);
 
         // Measure member lengths
         const members: LengthGroupMember[] = [];
@@ -557,7 +570,7 @@ export async function preparePcbNetConstraintMutation(
         throw apiError("missing_parameters", "Creating a NetClass requires at least one net in 'nets'.");
       }
 
-      const routingWidth = numeric(params.routingWidth);
+      const routingWidth = numeric(params.routingWidth ?? params.traceWidth);
       const clearance = numeric(params.clearance);
       const viaDiameter = numeric(params.viaDiameter);
       const viaHoleDiameter = numeric(params.viaHoleDiameter);
@@ -968,10 +981,10 @@ export async function executePcbNetConstraintMutation(
         await eda.pcb_NetClass.create({
           name: op.name,
           nets: op.nets,
-          routingWidth: op.routingWidth,
-          clearance: op.clearance,
-          viaDiameter: op.viaDiameter,
-          viaHoleDiameter: op.viaHoleDiameter
+          routingWidth: optionalMmToMil(op.routingWidth),
+          clearance: optionalMmToMil(op.clearance),
+          viaDiameter: optionalMmToMil(op.viaDiameter),
+          viaHoleDiameter: optionalMmToMil(op.viaHoleDiameter)
         });
       } else if (eda.pcb_Drc?.overwriteNetRules) {
         // Fallback to DRC net rules
@@ -979,10 +992,10 @@ export async function executePcbNetConstraintMutation(
         currentRules.push({
           name: op.name,
           nets: op.nets,
-          trackWidth: op.routingWidth,
-          clearance: op.clearance,
-          viaDiameter: op.viaDiameter,
-          viaHoleDiameter: op.viaHoleDiameter
+          trackWidth: optionalMmToMil(op.routingWidth),
+          clearance: optionalMmToMil(op.clearance),
+          viaDiameter: optionalMmToMil(op.viaDiameter),
+          viaHoleDiameter: optionalMmToMil(op.viaHoleDiameter)
         });
         await eda.pcb_Drc.overwriteNetRules(currentRules);
       } else {
@@ -1009,7 +1022,10 @@ export async function executePcbNetConstraintMutation(
 
     if (op.action === "modify") {
       if (eda.pcb_NetClass?.modify) {
-        await eda.pcb_NetClass.modify(op.name, op.properties);
+        await eda.pcb_NetClass.modify(
+          op.name,
+          lengthPropertiesToMil(op.properties, ["routingWidth", "clearance", "viaDiameter", "viaHoleDiameter"])
+        );
       } else {
         ensureApi("pcb_NetClass", "modify", eda);
       }
@@ -1065,8 +1081,8 @@ export async function executePcbNetConstraintMutation(
           positiveNet: op.positiveNet,
           negativeNet: op.negativeNet,
           targetImpedance: op.targetImpedance,
-          traceWidth: op.traceWidth,
-          differentialGap: op.differentialGap,
+          traceWidth: optionalMmToMil(op.traceWidth),
+          differentialGap: optionalMmToMil(op.differentialGap),
           toleranceMm: op.toleranceMm
         });
       } else {
@@ -1094,7 +1110,10 @@ export async function executePcbNetConstraintMutation(
 
     if (op.action === "modify") {
       if (eda.pcb_DifferentialPair?.modify) {
-        await eda.pcb_DifferentialPair.modify(op.name, op.properties);
+        await eda.pcb_DifferentialPair.modify(
+          op.name,
+          lengthPropertiesToMil(op.properties, ["traceWidth", "differentialGap"])
+        );
       } else {
         ensureApi("pcb_DifferentialPair", "modify", eda);
       }

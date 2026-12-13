@@ -1,7 +1,35 @@
+import { mmToMil } from "../pcbUnits.js";
 import { apiError, isRecord, numeric, optionalCall, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
 import { extensionMutations } from "./mutationManager.js";
 import type { EasyEdaApi } from "../types.js";
+
+function jsonUnitScale(json: Record<string, any>): number {
+  const unit = String(json.unit ?? json.units ?? "mm")
+    .trim()
+    .toLowerCase();
+  const scales: Record<string, number> = { mm: 1, mil: 0.0254, inch: 25.4, um: 0.001 };
+  if (!Object.hasOwn(scales, unit)) throw apiError("unsupported_unit", `Unsupported import unit '${unit}'.`);
+  return scales[unit];
+}
+
+function scaleParsedGeometry(data: ParsedExternalData, scale: number): ParsedExternalData {
+  const scaleFields = <T extends object>(item: T, keys: string[]): T =>
+    Object.fromEntries(
+      Object.entries(item).map(([key, value]) => [
+        key,
+        keys.includes(key) && typeof value === "number" ? value * scale : value
+      ])
+    ) as T;
+  return {
+    ...data,
+    tracks: data.tracks.map((item) => scaleFields(item, ["startX", "startY", "endX", "endY", "width"])),
+    vias: data.vias.map((item) => scaleFields(item, ["x", "y", "diameter", "hole"])),
+    placements: data.placements.map((item) => scaleFields(item, ["x", "y"])),
+    lines: data.lines.map((item) => scaleFields(item, ["startX", "startY", "endX", "endY"])),
+    boundingBox: scaleFields(data.boundingBox, ["minX", "minY", "maxX", "maxY"])
+  };
+}
 
 export type ExternalImportFormat = "specctra_ses" | "easyeda_router_json" | "easyeda_layout_json" | "dxf";
 
@@ -289,7 +317,7 @@ export function parseEasyEdaRouterJson(
     const layer = resolveLayerId(route.layer as any, layerMapping, 1);
     layersSet.add(String(layer));
 
-    const width = numeric(route.width) ?? 0.25;
+    const width = numeric(route.width) ?? 0.25 / jsonUnitScale(json);
 
     // Point sequence
     if (Array.isArray(route.points) && route.points.length >= 2) {
@@ -354,28 +382,31 @@ export function parseEasyEdaRouterJson(
         net,
         x,
         y,
-        diameter: numeric(via.diameter) ?? 0.6,
-        hole: numeric(via.hole ?? via.holeDiameter) ?? 0.3
+        diameter: numeric(via.diameter) ?? 0.6 / jsonUnitScale(json),
+        hole: numeric(via.hole ?? via.holeDiameter) ?? 0.3 / jsonUnitScale(json)
       });
     }
   }
 
-  return {
-    format: "easyeda_router_json",
-    tracks,
-    vias,
-    placements: [],
-    lines: [],
-    nets: Array.from(netsSet),
-    layers: Array.from(layersSet),
-    boundingBox: {
-      minX: minX === Infinity ? 0 : minX,
-      minY: minY === Infinity ? 0 : minY,
-      maxX: maxX === -Infinity ? 0 : maxX,
-      maxY: maxY === -Infinity ? 0 : maxY
+  return scaleParsedGeometry(
+    {
+      format: "easyeda_router_json",
+      tracks,
+      vias,
+      placements: [],
+      lines: [],
+      nets: Array.from(netsSet),
+      layers: Array.from(layersSet),
+      boundingBox: {
+        minX: minX === Infinity ? 0 : minX,
+        minY: minY === Infinity ? 0 : minY,
+        maxX: maxX === -Infinity ? 0 : maxX,
+        maxY: maxY === -Infinity ? 0 : maxY
+      },
+      totalPrimitives: tracks.length + vias.length
     },
-    totalPrimitives: tracks.length + vias.length
-  };
+    jsonUnitScale(json)
+  );
 }
 
 /**
@@ -431,22 +462,25 @@ export function parseEasyEdaLayoutJson(
     });
   }
 
-  return {
-    format: "easyeda_layout_json",
-    tracks: [],
-    vias: [],
-    placements,
-    lines: [],
-    nets: [],
-    layers: Array.from(layersSet),
-    boundingBox: {
-      minX: minX === Infinity ? 0 : minX,
-      minY: minY === Infinity ? 0 : minY,
-      maxX: maxX === -Infinity ? 0 : maxX,
-      maxY: maxY === -Infinity ? 0 : maxY
+  return scaleParsedGeometry(
+    {
+      format: "easyeda_layout_json",
+      tracks: [],
+      vias: [],
+      placements,
+      lines: [],
+      nets: [],
+      layers: Array.from(layersSet),
+      boundingBox: {
+        minX: minX === Infinity ? 0 : minX,
+        minY: minY === Infinity ? 0 : minY,
+        maxX: maxX === -Infinity ? 0 : maxX,
+        maxY: maxY === -Infinity ? 0 : maxY
+      },
+      totalPrimitives: placements.length
     },
-    totalPrimitives: placements.length
-  };
+    jsonUnitScale(json)
+  );
 }
 
 /**
@@ -480,6 +514,14 @@ export function parseDxf(
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
+  let dxfScale = 1;
+  const unitIndex = linesRaw.indexOf("$INSUNITS");
+  if (unitIndex >= 0 && linesRaw[unitIndex + 1] === "70") {
+    const code = Number(linesRaw[unitIndex + 2]);
+    const scales: Record<number, number> = { 0: 1, 1: 25.4, 2: 304.8, 4: 1, 5: 10, 6: 1000, 9: 0.0254, 13: 0.001 };
+    if (!(code in scales)) throw apiError("unsupported_unit", `Unsupported DXF INSUNITS value '${code}'.`);
+    dxfScale = scales[code];
+  }
   let i = 0;
 
   while (i < linesRaw.length) {
@@ -592,22 +634,25 @@ export function parseDxf(
     i += 2;
   }
 
-  return {
-    format: "dxf",
-    tracks: [],
-    vias: [],
-    placements: [],
-    lines,
-    nets: [],
-    layers: Array.from(layersSet),
-    boundingBox: {
-      minX: minX === Infinity ? 0 : minX,
-      minY: minY === Infinity ? 0 : minY,
-      maxX: maxX === -Infinity ? 0 : maxX,
-      maxY: maxY === -Infinity ? 0 : maxY
+  return scaleParsedGeometry(
+    {
+      format: "dxf",
+      tracks: [],
+      vias: [],
+      placements: [],
+      lines,
+      nets: [],
+      layers: Array.from(layersSet),
+      boundingBox: {
+        minX: minX === Infinity ? 0 : minX,
+        minY: minY === Infinity ? 0 : minY,
+        maxX: maxX === -Infinity ? 0 : maxX,
+        maxY: maxY === -Infinity ? 0 : maxY
+      },
+      totalPrimitives: lines.length
     },
-    totalPrimitives: lines.length
-  };
+    dxfScale
+  );
 }
 
 /**
@@ -703,6 +748,7 @@ export async function preparePcbExternalImportMutation(
     linesToCreate: parsed.lines.length,
     netsAffected: parsed.nets,
     layersAffected: parsed.layers,
+    unit: "mm",
     boundingBox: parsed.boundingBox,
     totalPrimitivesToImport: parsed.totalPrimitives,
     impact: `Import ${parsed.totalPrimitives} external primitives (${parsed.tracks.length} tracks, ${parsed.vias.length} vias, ${parsed.placements.length} placements, ${parsed.lines.length} lines) onto active PCB.`,
@@ -796,10 +842,9 @@ export async function executePcbExternalImportMutation(
       const targetComp = compMap.get(plc.designator.toUpperCase());
       if (targetComp) {
         const primId = targetComp.getState_PrimitiveId?.() ?? targetComp.primitiveId ?? targetComp.id;
-        await eda.pcb_PrimitiveComponent.modify({
-          primitiveId: primId,
-          x: plc.x,
-          y: plc.y,
+        await eda.pcb_PrimitiveComponent.modify(primId, {
+          x: mmToMil(plc.x),
+          y: mmToMil(plc.y),
           rotation: plc.rotation ?? targetComp.getState_Rotation?.() ?? 0,
           layer: plc.layer ?? targetComp.getState_Layer?.() ?? 1
         });
@@ -818,20 +863,20 @@ export async function executePcbExternalImportMutation(
         ? await eda.pcb_PrimitiveTrack.create({
             net: trk.net,
             layer: trk.layer,
-            startX: trk.startX,
-            startY: trk.startY,
-            endX: trk.endX,
-            endY: trk.endY,
-            lineWidth: trk.width
+            startX: mmToMil(trk.startX),
+            startY: mmToMil(trk.startY),
+            endX: mmToMil(trk.endX),
+            endY: mmToMil(trk.endY),
+            lineWidth: mmToMil(trk.width)
           })
         : await eda.pcb_PrimitiveLine.create(
             trk.net ?? "",
             trk.layer,
-            trk.startX,
-            trk.startY,
-            trk.endX,
-            trk.endY,
-            trk.width,
+            mmToMil(trk.startX),
+            mmToMil(trk.startY),
+            mmToMil(trk.endX),
+            mmToMil(trk.endY),
+            mmToMil(trk.width),
             false
           );
       const id = typeof res === "string" ? res : (res?.getState_PrimitiveId?.() ?? res?.primitiveId ?? res?.id);
@@ -845,7 +890,13 @@ export async function executePcbExternalImportMutation(
       throw apiError("api_unavailable", "PCB via creation API (pcb_PrimitiveVia.create) is unavailable.");
     }
     for (const v of parsedData.vias) {
-      const res = await eda.pcb_PrimitiveVia.create(v.net ?? "", v.x, v.y, v.hole, v.diameter);
+      const res = await eda.pcb_PrimitiveVia.create(
+        v.net ?? "",
+        mmToMil(v.x),
+        mmToMil(v.y),
+        mmToMil(v.hole),
+        mmToMil(v.diameter)
+      );
       const id = typeof res === "string" ? res : (res?.getState_PrimitiveId?.() ?? res?.primitiveId ?? res?.id);
       if (id) createdViaIds.push(String(id));
     }
@@ -858,14 +909,23 @@ export async function executePcbExternalImportMutation(
     }
     for (const ln of parsedData.lines) {
       const res = eda.pcb_PrimitiveLine?.create
-        ? await eda.pcb_PrimitiveLine.create("", ln.layer, ln.startX, ln.startY, ln.endX, ln.endY, 0.2, false)
+        ? await eda.pcb_PrimitiveLine.create(
+            "",
+            ln.layer,
+            mmToMil(ln.startX),
+            mmToMil(ln.startY),
+            mmToMil(ln.endX),
+            mmToMil(ln.endY),
+            mmToMil(0.2),
+            false
+          )
         : await eda.pcb_PrimitiveTrack.create({
             layer: ln.layer,
-            startX: ln.startX,
-            startY: ln.startY,
-            endX: ln.endX,
-            endY: ln.endY,
-            lineWidth: 0.2
+            startX: mmToMil(ln.startX),
+            startY: mmToMil(ln.startY),
+            endX: mmToMil(ln.endX),
+            endY: mmToMil(ln.endY),
+            lineWidth: mmToMil(0.2)
           });
       const id = typeof res === "string" ? res : (res?.getState_PrimitiveId?.() ?? res?.primitiveId ?? res?.id);
       if (id) createdLineIds.push(String(id));

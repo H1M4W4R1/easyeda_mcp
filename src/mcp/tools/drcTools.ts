@@ -8,7 +8,7 @@ export function registerDrcTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_drc_rules",
     title: "Read native PCB design rules",
     description:
-      "Read native EasyEDA Pro PCB design rules for current or configured scopes. Does not mutate the board.",
+      "Read native EasyEDA Pro PCB design rules for current or configured scopes. Rule dictionaries retain native API units; no mm conversion is applied. Does not mutate the board.",
     method: "getDrcRules",
     inputSchema: {
       scope: DrcScopeSchema.default("current"),
@@ -21,7 +21,7 @@ export function registerDrcTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_prepare_drc_edit",
     title: "Prepare a PCB design rule edit",
     description:
-      "Prepare an explicit, reviewable edit for native EasyEDA Pro PCB design rules. Returns target identity, baseline snapshot, editId and the exact required confirmation string.",
+      "Prepare an explicit, reviewable edit for native EasyEDA Pro PCB design rules. Rule dictionaries must use native API units; no mm conversion is applied. Returns target identity, baseline snapshot, editId and the exact required confirmation string.",
     method: "prepareDrcEdit",
     inputSchema: {
       operation: DrcOperationSchema,

@@ -312,8 +312,8 @@ describe("schematicPcbSyncMutations", () => {
       expect(mockApi.pcb_Document.create).toHaveBeenCalledWith({
         name: "SensorNode_PCB",
         layerCount: 4,
-        width: 120,
-        height: 80
+        width: 120 / 0.0254,
+        height: 80 / 0.0254
       });
     });
 

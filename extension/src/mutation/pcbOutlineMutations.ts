@@ -3,9 +3,7 @@ import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.
 import { extensionMutations } from "./mutationManager.js";
 import type { EasyEdaApi } from "../types.js";
 
-// EasyEDA PCB primitive APIs use mil; the board-outline MCP interface uses mm.
-const MM_PER_MIL = 0.0254;
-const mmToMil = (value: number): number => value / MM_PER_MIL;
+import { MM_PER_MIL, mmToMil } from "../pcbUnits.js";
 
 export type BoardOutlineSegment = {
   primitiveId: string;

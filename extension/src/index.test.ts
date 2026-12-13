@@ -505,8 +505,8 @@ describe("EasyEDA extension bridge handlers", () => {
     });
     expect(resultMessage.result.unroutedNetNames).toEqual(["SDA", "SCL"]);
     expect(resultMessage.result.netLengths).toMatchObject({
-      GND: 150.5,
-      VCC_3V3: 80.2,
+      GND: 150.5 * 0.0254,
+      VCC_3V3: 80.2 * 0.0254,
       SDA: 0,
       SCL: 0
     });

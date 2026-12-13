@@ -61,7 +61,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
       "Analyzes the PCB routing status, total nets, completion percentage, unrouted net connections (ratsnest), and optional net lengths.",
     method: "getRoutingStatus",
     inputSchema: {
-      includeNetLengths: z.boolean().default(false).describe("Include calculated track length for each net."),
+      includeNetLengths: z.boolean().default(false).describe("Include calculated track length for each net in mm."),
       timeoutMs: DefaultTimeoutSchema.default(30_000)
     },
     summary: "Fetched EasyEDA Pro PCB routing status."
@@ -71,7 +71,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_list_pcb_components",
     title: "List PCB components",
     description:
-      "Lists normalized PCB components with designator, footprint, placement layer, coordinates, and rotation angle.",
+      "Lists normalized PCB components with designator, footprint, placement layer, coordinates in mil, and rotation angle.",
     method: "listPcbComponents",
     inputSchema: {
       query: z
@@ -94,7 +94,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_pads",
     title: "Get PCB pads and pin connections",
     description:
-      "Inspects PCB pads (both component footprint pins and free pads) with net connections, layers, drill sizes, shapes, and coordinates.",
+      "Inspects PCB pads (both component footprint pins and free pads) with net connections, layers, drill sizes, shapes, and coordinates. Coordinates and dimensions are in mil.",
     method: "getPcbPads",
     inputSchema: {
       component: z
@@ -390,7 +390,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_tracks",
     title: "Get PCB tracks",
     description:
-      "Lists and inspects copper tracks and traces on the active PCB layout with net, layer, geometry coordinates, width, and calculated length.",
+      "Lists and inspects copper tracks and traces on the active PCB layout with net, layer, geometry coordinates, width, and calculated length, all in mil.",
     method: "getPcbTracks",
     inputSchema: {
       net: z.string().min(1).optional().describe("Optional filter by net name (e.g. 'GND', 'VCC')."),
@@ -569,7 +569,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
         properties: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("Property modifications dictionary (for modify action)."),
+          .describe("Property modifications dictionary (for modify action). Lengths and coordinates use mm."),
         target: DocumentTargetSchema.optional().describe("Expected active PCB target."),
         timeoutMs: DefaultTimeoutSchema.default(30_000)
       },
@@ -607,7 +607,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_airwires",
     title: "Get PCB airwires and ratsnest connections",
     description:
-      "Inspects unrouted ratsnest airwire lines on the active PCB layout with endpoints, coordinates, lengths, and inference method/tolerances.",
+      "Inspects unrouted ratsnest airwire lines on the active PCB layout with endpoints, coordinates and lengths in mm, and inference method/tolerances.",
     method: "getPcbAirwires",
     inputSchema: {
       net: z.string().min(1).optional().describe("Optional filter by net name (e.g. 'GND', 'VCC')."),
@@ -666,7 +666,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_net_classes",
     title: "Get PCB net classes",
     description:
-      "Lists net classes and their member net assignments, routing rules (trace width, clearance, via size) on the active PCB.",
+      "Lists net classes and their member net assignments, routing rules (trace width, clearance, via size in mm) on the active PCB.",
     method: "getPcbNetClasses",
     inputSchema: {
       name: z.string().min(1).optional().describe("Optional filter by specific net class name."),
@@ -681,7 +681,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_differential_pairs",
     title: "Get PCB differential pairs",
     description:
-      "Lists differential pairs with positive and negative net assignments, target impedance, trace width, gap, actual routed track lengths, and skew tolerance compliance.",
+      "Lists differential pairs with positive and negative net assignments, target impedance, trace width, gap, actual routed track lengths, and skew tolerance compliance. Lengths, widths, gaps and tolerances are in mm.",
     method: "getPcbDifferentialPairs",
     inputSchema: {
       name: z.string().min(1).optional().describe("Optional filter by specific differential pair name."),
@@ -697,7 +697,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_length_groups",
     title: "Get PCB equal length groups",
     description:
-      "Lists equal length matching groups with member net lengths, reference length, max skew, and tolerance compliance.",
+      "Lists equal length matching groups with member net lengths, reference length, max skew, and tolerance compliance. All lengths are in mm.",
     method: "getPcbLengthGroups",
     inputSchema: {
       name: z.string().min(1).optional().describe("Optional filter by specific length group name."),
@@ -739,7 +739,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
         properties: z
           .record(z.string(), z.unknown())
           .optional()
-          .describe("Property modifications dictionary (for modify action)."),
+          .describe("Property modifications dictionary (for modify action). Lengths and coordinates use mm."),
         target: DocumentTargetSchema.optional().describe("Expected active PCB target."),
         timeoutMs: DefaultTimeoutSchema.default(30_000)
       },

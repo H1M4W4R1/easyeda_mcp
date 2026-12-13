@@ -23,10 +23,10 @@ describe("pcbNetConstraintMutations", () => {
   const mockNetClass1 = {
     getState_Name: () => "POWER",
     getState_Nets: () => ["VCC", "GND"],
-    getState_RoutingWidth: () => 0.5,
-    getState_Clearance: () => 0.3,
-    getState_ViaDiameter: () => 0.8,
-    getState_ViaHoleDiameter: () => 0.4
+    getState_RoutingWidth: () => 0.5 / 0.0254,
+    getState_Clearance: () => 0.3 / 0.0254,
+    getState_ViaDiameter: () => 0.8 / 0.0254,
+    getState_ViaHoleDiameter: () => 0.4 / 0.0254
   };
 
   const mockDiffPair1 = {
@@ -34,66 +34,66 @@ describe("pcbNetConstraintMutations", () => {
     getState_PositiveNet: () => "USB_DP",
     getState_NegativeNet: () => "USB_DM",
     getState_TargetImpedance: () => 90,
-    getState_TraceWidth: () => 0.15,
-    getState_DifferentialGap: () => 0.15,
-    getState_Tolerance: () => 0.15
+    getState_TraceWidth: () => 0.15 / 0.0254,
+    getState_DifferentialGap: () => 0.15 / 0.0254,
+    getState_Tolerance: () => 0.15 / 0.0254
   };
 
   const mockLengthGroup1 = {
     getState_Name: () => "BUS_DATA",
     getState_Nets: () => ["D0", "D1", "D2", "D3"],
-    getState_Tolerance: () => 0.5,
-    getState_TargetLength: () => 30.0
+    getState_Tolerance: () => 0.5 / 0.0254,
+    getState_TargetLength: () => 30.0 / 0.0254
   };
 
   const mockTracks = [
     {
       getState_PrimitiveId: () => "trk-dp",
       getState_Net: () => "USB_DP",
-      getState_StartX: () => 0,
-      getState_StartY: () => 0,
-      getState_EndX: () => 20,
-      getState_EndY: () => 0
+      getState_StartX: () => 0 / 0.0254,
+      getState_StartY: () => 0 / 0.0254,
+      getState_EndX: () => 20 / 0.0254,
+      getState_EndY: () => 0 / 0.0254
     },
     {
       getState_PrimitiveId: () => "trk-dm",
       getState_Net: () => "USB_DM",
-      getState_StartX: () => 0,
-      getState_StartY: () => 0.2,
-      getState_EndX: () => 20.05,
-      getState_EndY: () => 0.2
+      getState_StartX: () => 0 / 0.0254,
+      getState_StartY: () => 0.2 / 0.0254,
+      getState_EndX: () => 20.05 / 0.0254,
+      getState_EndY: () => 0.2 / 0.0254
     },
     {
       getState_PrimitiveId: () => "trk-d0",
       getState_Net: () => "D0",
-      getState_StartX: () => 0,
-      getState_StartY: () => 10,
-      getState_EndX: () => 29.8,
-      getState_EndY: () => 10
+      getState_StartX: () => 0 / 0.0254,
+      getState_StartY: () => 10 / 0.0254,
+      getState_EndX: () => 29.8 / 0.0254,
+      getState_EndY: () => 10 / 0.0254
     },
     {
       getState_PrimitiveId: () => "trk-d1",
       getState_Net: () => "D1",
-      getState_StartX: () => 0,
-      getState_StartY: () => 12,
-      getState_EndX: () => 30.0,
-      getState_EndY: () => 12
+      getState_StartX: () => 0 / 0.0254,
+      getState_StartY: () => 12 / 0.0254,
+      getState_EndX: () => 30.0 / 0.0254,
+      getState_EndY: () => 12 / 0.0254
     },
     {
       getState_PrimitiveId: () => "trk-d2",
       getState_Net: () => "D2",
-      getState_StartX: () => 0,
-      getState_StartY: () => 14,
-      getState_EndX: () => 29.9,
-      getState_EndY: () => 14
+      getState_StartX: () => 0 / 0.0254,
+      getState_StartY: () => 14 / 0.0254,
+      getState_EndX: () => 29.9 / 0.0254,
+      getState_EndY: () => 14 / 0.0254
     },
     {
       getState_PrimitiveId: () => "trk-d3",
       getState_Net: () => "D3",
-      getState_StartX: () => 0,
-      getState_StartY: () => 16,
-      getState_EndX: () => 30.1,
-      getState_EndY: () => 16
+      getState_StartX: () => 0 / 0.0254,
+      getState_StartY: () => 16 / 0.0254,
+      getState_EndX: () => 30.1 / 0.0254,
+      getState_EndY: () => 16 / 0.0254
     }
   ];
 
@@ -306,8 +306,8 @@ describe("pcbNetConstraintMutations", () => {
       const createdClass = {
         getState_Name: () => "ANALOG",
         getState_Nets: () => ["AIN0", "AIN1"],
-        getState_RoutingWidth: () => 0.3,
-        getState_Clearance: () => 0.4
+        getState_RoutingWidth: () => 0.3 / 0.0254,
+        getState_Clearance: () => 0.4 / 0.0254
       };
       const api = createMockApi({
         pcb_NetClass: {
@@ -352,7 +352,7 @@ describe("pcbNetConstraintMutations", () => {
         getState_PositiveNet: () => "PCIE_P",
         getState_NegativeNet: () => "PCIE_N",
         getState_TargetImpedance: () => 100,
-        getState_Tolerance: () => 0.1
+        getState_Tolerance: () => 0.1 / 0.0254
       };
 
       const api = createMockApi({

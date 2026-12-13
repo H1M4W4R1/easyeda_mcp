@@ -42,14 +42,14 @@ describe("pcbCopperKeepoutMutations", () => {
     getState_PrimitiveId: () => "zone-1",
     getState_Net: () => "GND",
     getState_Layer: () => 1,
-    getState_Clearance: () => 0.254,
+    getState_Clearance: () => 0.254 / 0.0254,
     getState_FillStyle: () => "solid",
     getState_IsPoured: () => true,
     getState_Points: () => [
-      { x: 0, y: 0 },
-      { x: 50, y: 0 },
-      { x: 50, y: 40 },
-      { x: 0, y: 40 }
+      { x: 0 / 0.0254, y: 0 / 0.0254 },
+      { x: 50 / 0.0254, y: 0 / 0.0254 },
+      { x: 50 / 0.0254, y: 40 / 0.0254 },
+      { x: 0 / 0.0254, y: 40 / 0.0254 }
     ],
     getState_PrimitiveLock: () => false
   };
@@ -58,14 +58,14 @@ describe("pcbCopperKeepoutMutations", () => {
     getState_PrimitiveId: () => "zone-2",
     getState_Net: () => "VCC_3V3",
     getState_Layer: () => 2,
-    getState_Clearance: () => 0.3,
+    getState_Clearance: () => 0.3 / 0.0254,
     getState_FillStyle: () => "grid",
     getState_IsPoured: () => false,
     getState_Points: () => [
-      { x: 10, y: 10 },
-      { x: 30, y: 10 },
-      { x: 30, y: 30 },
-      { x: 10, y: 30 }
+      { x: 10 / 0.0254, y: 10 / 0.0254 },
+      { x: 30 / 0.0254, y: 10 / 0.0254 },
+      { x: 30 / 0.0254, y: 30 / 0.0254 },
+      { x: 10 / 0.0254, y: 30 / 0.0254 }
     ],
     getState_PrimitiveLock: () => false
   };
@@ -75,10 +75,10 @@ describe("pcbCopperKeepoutMutations", () => {
     getState_Layer: () => "AllLayers",
     getState_KeepoutType: () => "all",
     getState_Points: () => [
-      { x: 5, y: 5 },
-      { x: 15, y: 5 },
-      { x: 15, y: 15 },
-      { x: 5, y: 15 }
+      { x: 5 / 0.0254, y: 5 / 0.0254 },
+      { x: 15 / 0.0254, y: 5 / 0.0254 },
+      { x: 15 / 0.0254, y: 15 / 0.0254 },
+      { x: 5 / 0.0254, y: 15 / 0.0254 }
     ],
     getState_PrimitiveLock: () => false
   };
@@ -247,7 +247,7 @@ describe("pcbCopperKeepoutMutations", () => {
         getState_PrimitiveId: () => "zone-created-1",
         getState_Net: () => "GND",
         getState_Layer: () => 1,
-        getState_Clearance: () => 0.254,
+        getState_Clearance: () => 0.254 / 0.0254,
         getState_FillStyle: () => "solid",
         getState_IsPoured: () => true,
         getState_Points: () => [
