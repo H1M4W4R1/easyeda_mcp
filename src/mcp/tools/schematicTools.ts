@@ -224,7 +224,7 @@ export function registerSchematicTools(server: McpServer, bridge: EditorClient):
     name: "easyeda_run_schematic_erc",
     title: "Run Schematic Electrical Rules Check (ERC)",
     description:
-      "Executes native EasyEDA Pro schematic Electrical Rules Check (ERC) on the active document, reporting rule violations, unconnected pins, and design errors.",
+      "Executes native EasyEDA Pro schematic Electrical Rules Check (ERC) on the active document. Returns individual errors and warnings with descriptions, rule codes, affected primitive IDs, designators, pins, sheets and nets when supplied by the editor. Known rules receive explanations if the SDK supplies no message. Reports when detailed results or counts are unavailable.",
     method: "runSchematicErc",
     inputSchema: {
       strict: z.boolean().default(true).describe("Enforce strict electrical rule checking."),

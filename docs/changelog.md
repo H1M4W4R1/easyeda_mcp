@@ -6,6 +6,8 @@ For packaged `.eext` and `.mcpb` downloads and checksums, see [GitHub Releases](
 
 ## Unreleased
 
+- Expand schematic ERC groups into individual violations with correct error/warning counts, native descriptions or known-rule explanations, and affected primitive, pin, sheet and net references. Explicitly flag missing detail/count data instead of inventing a violation for boolean-only SDK results.
+
 - Fix native positional argument order for PCB line and via creation, including external routing imports (#58).
 - Discover component-backed schematic net ports and rename their native net state when supported; reject unsupported edits during preparation and verify updated values on readback (#56).
 - Route net-port updates from the component tool through the port adapter instead of generic component modification.

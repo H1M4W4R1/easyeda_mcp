@@ -397,6 +397,10 @@ Searches the official EasyEDA component catalog and JLCPCB/LCSC device database 
 
 ### `easyeda_run_schematic_erc`
 
+Returns individual `violations`, separate `errors` and `warningViolations` arrays, and matching `errorsCount` / `warningsCount` totals. Native groups are expanded into their leaf violations. Each entry includes `message` / `description`, `rule`, `severity`, and available primitive IDs, designators, pin names, sheet IDs and net. `nativeSeverity` preserves `fatalError`, `error` or `warn` from the SDK.
+
+If the SDK supplies no description, known rules receive an explanation marked `descriptionSource: "rule_explanation"`; native text is marked `"native"`. `detailsAvailable` and `countsKnown` distinguish detailed results from boolean-only SDK responses. A boolean failure can mean errors or warnings, so it does not produce a fabricated error entry. The top-level `warnings` array contains report diagnostics; electrical warnings are in `warningViolations`.
+
 **Scope:** Schematic RPC (`readOnlyHint: true`, `idempotentHint: false`, default timeout: `60000` ms)
 
 Executes the native EasyEDA Pro Electrical Rules Check (ERC) on the active schematic document via `eda.sch_Drc.check`. Reports exact rule violations, severity (`error` | `warning`), affected primitive IDs, and page numbers. When native ERC is unavailable in the connected EasyEDA version, reports capability as unavailable rather than masquerading geometric heuristics as native ERC.

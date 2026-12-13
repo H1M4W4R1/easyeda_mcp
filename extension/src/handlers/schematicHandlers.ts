@@ -1,3 +1,4 @@
+import { normalizeSchematicErc } from "./schematicErcNormalizer.js";
 import { collectNativeNetlist } from "./nativeNetlist.js";
 import {
   assertSnapshotFresh,
@@ -434,109 +435,38 @@ export function createSchematicHandlers(api: () => EasyEdaApi): Record<string, R
         errorsCount: 0,
         warningsCount: 0,
         violations: [],
+        errors: [],
+        warningViolations: [],
+        detailsAvailable: false,
+        countsKnown: false,
         warnings: ["Native schematic ERC check is unavailable in the connected EasyEDA Pro version."],
         betaApi: true
       };
     }
 
     const strict = params.strict !== false;
+    const retrievalWarnings: string[] = [];
     const startedAt = Date.now();
     let rawResult: unknown;
     try {
       rawResult = await eda.sch_Drc.check(strict, false, true);
-    } catch {
+    } catch (error) {
+      retrievalWarnings.push(
+        `Detailed native ERC failed; retried the legacy call: ${error instanceof Error ? error.message : String(error)}`
+      );
       rawResult = await eda.sch_Drc.check(strict);
     }
     const durationMs = Date.now() - startedAt;
 
-    let violations: unknown[] = [];
-    let passed: boolean;
-    let errorsCount = 0;
-    let warningsCount = 0;
-    const warnings: string[] = [];
-    let status: "passed" | "violations_found" | "inconclusive";
-
-    if (Array.isArray(rawResult)) {
-      violations = rawResult;
-      errorsCount = rawResult.length;
-      passed = errorsCount === 0;
-      status = passed ? "passed" : "violations_found";
-    } else if (rawResult && typeof rawResult === "object") {
-      const rawObj = rawResult as Record<string, any>;
-      if (Array.isArray(rawObj.errors)) {
-        errorsCount = rawObj.errors.length;
-        violations = violations.concat(rawObj.errors);
-      }
-      if (Array.isArray(rawObj.warnings)) {
-        warningsCount = rawObj.warnings.length;
-        violations = violations.concat(rawObj.warnings);
-      }
-      if (Array.isArray(rawObj.violations)) {
-        violations = rawObj.violations;
-        errorsCount = violations.length;
-      }
-      if (typeof rawObj.passed === "boolean") {
-        passed = rawObj.passed;
-      } else if (typeof rawObj.success === "boolean") {
-        passed = rawObj.success;
-      } else {
-        passed = errorsCount === 0;
-      }
-      status = passed ? "passed" : "violations_found";
-    } else if (typeof rawResult === "boolean") {
-      passed = rawResult;
-      errorsCount = rawResult ? 0 : 1;
-      status = passed ? "passed" : "violations_found";
-      if (!passed) {
-        violations.push({
-          message: "Native schematic ERC failed without detailed violation records.",
-          severity: "error"
-        });
-      }
-    } else {
-      status = "inconclusive";
-      passed = false;
-      warnings.push("Native ERC returned unparseable or inconclusive result.");
-    }
-
-    const formattedViolations = violations.map((v) => {
-      if (typeof v === "string") {
-        return {
-          message: v,
-          severity: "error"
-        };
-      }
-      if (v && typeof v === "object") {
-        const rec = v as Record<string, any>;
-        return {
-          rule: stringOrUndefined(rec.rule ?? rec.ruleCode ?? rec.code ?? rec.type),
-          message: String(rec.message ?? rec.desc ?? rec.description ?? rec.text ?? JSON.stringify(rec)),
-          severity: (["warning", "warn"].includes(String(rec.severity ?? rec.level).toLowerCase())
-            ? "warning"
-            : "error") as "error" | "warning",
-          primitiveIds: toArray(rec.primitiveIds ?? (rec.primitiveId ? [rec.primitiveId] : [])).map(String),
-          pageId: stringOrUndefined(rec.pageId ?? rec.sheetId),
-          raw: sanitize(rec)
-        };
-      }
-      return {
-        message: String(v),
-        severity: "error"
-      };
-    });
+    const normalized = normalizeSchematicErc(rawResult);
 
     return {
       available: true,
-      status,
       source: "native_api",
       target: currentTarget,
       capturedAt: currentTarget.capturedAt,
-      passed,
-      violationsCount: formattedViolations.length,
-      errorsCount,
-      warningsCount,
-      violations: formattedViolations,
-      warnings,
+      ...normalized,
+      warnings: [...retrievalWarnings, ...normalized.warnings],
       durationMs,
       rawResult: sanitize(rawResult),
       betaApi: true

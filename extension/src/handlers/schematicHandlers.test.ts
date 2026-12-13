@@ -152,6 +152,101 @@ describe("Extension Schematic Handlers - Native Nets and ERC", () => {
   });
 
   describe("runSchematicErc", () => {
+    it("reports native grouped ERC leaves with severity, explanations and affected pins", async () => {
+      const check = vi.fn(async () => [
+        {
+          type: "warn",
+          children: [
+            {
+              rule: "CHECKFLOATPIN",
+              children: [
+                { primitives: [{ primitiveId: "pin-5", designator: "U1", name: "5", sheet: "page-1" }], net: "RESET" },
+                { primitives: [{ primitiveId: "pin-6", designator: "U1", name: "6", sheet: "page-1" }] }
+              ]
+            },
+            { rule: "ATTRMATCHCODE", primitives: [{ primitiveId: "r1", designator: "R1", sheet: "page-2" }] }
+          ]
+        },
+        {
+          type: "fatalError",
+          rule: "REPEATREFDES",
+          primitives: [
+            { primitiveId: "r2", designator: "R2", sheet: "page-1" },
+            { primitiveId: "r3", designator: "R2", sheet: "page-2" }
+          ]
+        }
+      ]);
+      const handlers = createSchematicHandlers(() => ({
+        dmt_SelectControl: { getCurrentDocumentInfo: async () => baseDocInfo },
+        sch_Drc: { check }
+      }));
+      const result = (await handlers.runSchematicErc({})) as any;
+      expect(result).toMatchObject({
+        status: "violations_found",
+        violationsCount: 4,
+        errorsCount: 1,
+        warningsCount: 3,
+        countsKnown: true,
+        detailsAvailable: true
+      });
+      expect(result.warningViolations[0]).toMatchObject({
+        rule: "CHECKFLOATPIN",
+        severity: "warning",
+        net: "RESET",
+        primitiveIds: ["pin-5"],
+        pageIds: ["page-1"],
+        descriptionSource: "rule_explanation"
+      });
+      expect(result.warningViolations[0].description).toContain("Unconnected component pin: U1.5");
+      expect(result.warningViolations[2].description).toContain("supplier part number");
+      expect(result.errors[0]).toMatchObject({
+        nativeSeverity: "fatalError",
+        primitiveIds: ["r2", "r3"],
+        pageIds: ["page-1", "page-2"]
+      });
+      expect(result.errors[0].message).toContain("Duplicate component designator");
+    });
+
+    it("preserves native descriptions and correctly counts warning-only native ERC", async () => {
+      const handlers = createSchematicHandlers(() => ({
+        dmt_SelectControl: { getCurrentDocumentInfo: async () => baseDocInfo },
+        sch_Drc: {
+          check: async () => [
+            { type: "warn", rule: "CHECKFLOATPIN", description: "Native localized explanation", primitives: [] }
+          ]
+        }
+      }));
+      const result = (await handlers.runSchematicErc({})) as any;
+      expect(result).toMatchObject({ passed: false, errorsCount: 0, warningsCount: 1 });
+      expect(result.violations[0]).toMatchObject({
+        message: "Native localized explanation",
+        description: "Native localized explanation",
+        descriptionSource: "native"
+      });
+    });
+
+    it("does not report a clean pass for an unrecognized native result", async () => {
+      const handlers = createSchematicHandlers(() => ({
+        dmt_SelectControl: { getCurrentDocumentInfo: async () => baseDocInfo },
+        sch_Drc: { check: async () => [{ unknownShape: true }] }
+      }));
+      expect(await handlers.runSchematicErc({})).toMatchObject({
+        passed: false,
+        status: "inconclusive",
+        countsKnown: false
+      });
+    });
+
+    it("keeps the reason detailed results were unavailable after a legacy retry", async () => {
+      const check = vi.fn().mockRejectedValueOnce(new Error("Verbose mode unavailable")).mockResolvedValueOnce(false);
+      const handlers = createSchematicHandlers(() => ({
+        dmt_SelectControl: { getCurrentDocumentInfo: async () => baseDocInfo },
+        sch_Drc: { check }
+      }));
+      const result = (await handlers.runSchematicErc({})) as any;
+      expect(result).toMatchObject({ passed: false, detailsAvailable: false, countsKnown: false, errorsCount: 0 });
+      expect(result.warnings[0]).toContain("Verbose mode unavailable");
+    });
     it("reports clean pass when sch_Drc.check returns no violations", async () => {
       const mockApi = {
         dmt_SelectControl: {
@@ -214,6 +309,8 @@ describe("Extension Schematic Handlers - Native Nets and ERC", () => {
         severity: "warning",
         pageId: "sheet-page-1"
       });
+      expect(result.errorsCount).toBe(1);
+      expect(result.warningsCount).toBe(1);
     });
 
     it("handles { errors, warnings } object output from sch_Drc.check", async () => {
@@ -239,6 +336,7 @@ describe("Extension Schematic Handlers - Native Nets and ERC", () => {
       expect(result.violationsCount).toBe(2);
       expect(result.violations[0].rule).toBe("dup_des");
       expect(result.violations[1].message).toBe("Net VCC has single pin");
+      expect(result.violations[1].severity).toBe("warning");
     });
 
     it("handles boolean false response from sch_Drc.check", async () => {
@@ -256,7 +354,10 @@ describe("Extension Schematic Handlers - Native Nets and ERC", () => {
 
       expect(result.passed).toBe(false);
       expect(result.status).toBe("violations_found");
-      expect(result.violationsCount).toBe(1);
+      expect(result.violationsCount).toBe(0);
+      expect(result.countsKnown).toBe(false);
+      expect(result.detailsAvailable).toBe(false);
+      expect(result.warnings[0]).toContain("did not provide their details");
     });
 
     it("reports unavailable when sch_Drc.check API is missing", async () => {
