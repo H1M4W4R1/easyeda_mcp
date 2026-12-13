@@ -280,6 +280,22 @@ describe("Extension PCB Handlers - Pads and Components", () => {
   });
 
   describe("runDrc", () => {
+    it("requests verbose native DRC and flattens grouped violations", async () => {
+      const mockApi = makeMockApi();
+      mockApi.pcb_Drc.check = vi.fn(async () => [
+        {
+          name: "Clearance",
+          children: [
+            { message: "First clearance violation", primitiveId: "track-1" },
+            { message: "Second clearance violation", primitiveId: "track-2" }
+          ]
+        }
+      ]) as any;
+      const result = (await createPcbHandlers(() => mockApi).runDrc({})) as any;
+      expect(mockApi.pcb_Drc.check).toHaveBeenCalledWith(true, false, true);
+      expect(result.violationsCount).toBe(2);
+      expect(result.violations[0].message).toBe("First clearance violation");
+    });
     it("executes DRC returning zero violations and passed=true", async () => {
       const mockApi = makeMockApi();
       const handlers = createPcbHandlers(() => mockApi);

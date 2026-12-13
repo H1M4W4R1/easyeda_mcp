@@ -31,6 +31,25 @@ describe("schematicPcbSyncMutations", () => {
   });
 
   describe("compareSchematicPcb", () => {
+    it("does not report zero pins when native pin enumeration returns undefined", async () => {
+      const report = await compareSchematicPcb(() => ({
+        sch_PrimitiveComponent: {
+          getAll: async () => [{ primitiveId: "s1", designator: "R1" }],
+          getAllPinsByPrimitiveId: async () => undefined
+        },
+        sch_Net: { getAllNetsName: async () => ["GND"] },
+        pcb_PrimitiveComponent: { getAll: async () => [{ primitiveId: "p1", designator: "R1", pads: [{}, {}] }] },
+        pcb_Net: { getAllNetsName: async () => ["GND"] }
+      }));
+      expect(report.components[0].status).toBe("matched");
+      expect(report.components[0].schematic?.pinCount).toBeUndefined();
+    });
+
+    it("rejects incomplete comparison rather than marking every PCB net as pcb_only", async () => {
+      await expect(
+        compareSchematicPcb(() => ({ pcb_Net: { getAllNetsName: async () => ["GND"] } }))
+      ).rejects.toMatchObject({ code: "capability_unavailable" });
+    });
     it("reports in_sync when schematic and PCB match completely", async () => {
       const mockApi: EasyEdaApi = {
         dmt_SelectControl: {

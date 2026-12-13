@@ -165,11 +165,14 @@ describe("exportEnhancements", () => {
   });
 
   describe("exportProjectArchive", () => {
-    it("compiles project bundle and validates archive structure", async () => {
+    it("exports the native project file and awaits asynchronous metadata", async () => {
       const api = () => ({
+        sys_FileManager: {
+          getProjectFile: vi.fn(async () => new File([new Uint8Array([80, 75, 3, 4])], "iot-gateway.epro"))
+        },
         dmt_Project: {
-          getCurrentProjectInfo: () => ({ title: "IoT Gateway", uuid: "proj-999" }),
-          getProjectData: () => [
+          getCurrentProjectInfo: async () => ({ title: "IoT Gateway", uuid: "proj-999" }),
+          getProjectData: async () => [
             { id: "doc-1", title: "MCU.Schematic", type: "schematic" },
             { id: "doc-2", title: "Board.PCB", type: "pcb" }
           ]
@@ -188,6 +191,17 @@ describe("exportEnhancements", () => {
       expect(res.projectName).toBe("IoT Gateway");
       expect(res.documentCount).toBe(2);
       expect(res.validation).toMatchObject({ valid: true });
+    });
+
+    it("does not save a fabricated archive if the native export is unavailable or empty", async () => {
+      const saveFile = vi.fn();
+      await expect(exportProjectArchive(() => ({}), saveFile, {})).rejects.toMatchObject({
+        code: "capability_unavailable"
+      });
+      await expect(
+        exportProjectArchive(() => ({ sys_FileManager: { getProjectFile: async () => undefined } }), saveFile, {})
+      ).rejects.toMatchObject({ code: "export_failed" });
+      expect(saveFile).not.toHaveBeenCalled();
     });
   });
 

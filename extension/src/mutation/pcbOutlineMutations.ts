@@ -71,7 +71,7 @@ export async function resolveBoardOutlineLayer(eda: EasyEdaApi): Promise<{ id: n
           name.toLowerCase().includes("boardoutline") ||
           type.includes("outline") ||
           type.includes("boardoutline") ||
-          id === 10 ||
+          id === 11 ||
           id === "BoardOutline"
         ) {
           return { id, name: name || "BoardOutline" };
@@ -81,7 +81,7 @@ export async function resolveBoardOutlineLayer(eda: EasyEdaApi): Promise<{ id: n
       // fallback
     }
   }
-  return { id: 10, name: "BoardOutline" };
+  return { id: 11, name: "BoardOutline" };
 }
 
 function checkSegmentsClosed(segments: BoardOutlineSegment[]): boolean {
@@ -151,9 +151,9 @@ export async function getBoardOutlineSummary(
 
   const isOutlineLayerMatch = (raw: any): boolean => {
     const layer = getProp(raw, "getState_Layer", ["layer", "layerId", "layerNo"]);
-    if (layer === outlineLayer.id) return true;
+    if (String(layer) === String(outlineLayer.id)) return true;
     const layerStr = String(layer ?? "").toLowerCase();
-    return layerStr.includes("outline") || layerStr === "10" || layer === 10;
+    return layerStr.includes("outline");
   };
 
   // 1. Line primitives
@@ -235,6 +235,39 @@ export async function getBoardOutlineSummary(
   }
 
   // Calculate geometry & bounds
+  if (eda.pcb_PrimitivePolyline?.getAll) {
+    for (const raw of toArray(await eda.pcb_PrimitivePolyline.getAll())) {
+      if (!isOutlineLayerMatch(raw)) continue;
+      const polygon = getProp(raw, "getState_Polygon", ["polygon"]);
+      const source = polygon?.getSource?.() ?? polygon;
+      if (
+        !Array.isArray(source) ||
+        source.some((value) => typeof value !== "number" && !["L", "M", "Z"].includes(value))
+      ) {
+        throw apiError(
+          "capability_unavailable",
+          "This board outline contains an unsupported curved polyline; its geometry cannot be safely inspected or replaced."
+        );
+      }
+      const coords = source.filter((value): value is number => typeof value === "number");
+      const points: { x: number; y: number }[] = [];
+      for (let i = 0; i + 1 < coords.length; i += 2) points.push({ x: coords[i], y: coords[i + 1] });
+      if (source.includes("Z") && points.length) points.push(points[0]);
+      for (let i = 1; i < points.length; i++) {
+        segments.push({
+          primitiveId: String(getProp(raw, "getState_PrimitiveId", ["primitiveId", "id"])),
+          type: "polyline",
+          layer: outlineLayer.id,
+          startX: points[i - 1].x,
+          startY: points[i - 1].y,
+          endX: points[i].x,
+          endY: points[i].y,
+          lineWidth: numeric(getProp(raw, "getState_LineWidth", ["lineWidth"]))
+        });
+      }
+    }
+  }
+
   let minX = 0;
   let minY = 0;
   let maxX = 0;
@@ -512,6 +545,12 @@ export async function prepareBoardOutlineMutation(
     if (!existingSeg) {
       throw apiError("segment_not_found", `Board outline segment "${primitiveId}" was not found.`);
     }
+    if (existingSeg.type !== "line") {
+      throw apiError(
+        "capability_unavailable",
+        "Only standalone line outline segments support modify_segment. Replace the full outline to edit a polyline."
+      );
+    }
 
     const updates: Record<string, any> = {};
     if (isNumber(params.startX)) updates.startX = Number(params.startX);
@@ -583,14 +622,31 @@ export async function executeBoardOutlineMutation(
   const eda = api();
   const outlineLayer = await resolveBoardOutlineLayer(eda);
 
+  const clearSegments = async (segments: BoardOutlineSegment[]) => {
+    for (const type of ["line", "arc", "polyline"] as const) {
+      const ids = [
+        ...new Set(segments.filter((segment) => segment.type === type).map((segment) => segment.primitiveId))
+      ];
+      if (!ids.length) continue;
+      const primitiveApi =
+        type === "line" ? eda.pcb_PrimitiveLine : type === "arc" ? eda.pcb_PrimitiveArc : eda.pcb_PrimitivePolyline;
+      if (!primitiveApi?.delete)
+        throw apiError("capability_unavailable", `Cannot delete ${type} board outline primitives.`);
+    }
+    for (const type of ["line", "arc", "polyline"] as const) {
+      const ids = [
+        ...new Set(segments.filter((segment) => segment.type === type).map((segment) => segment.primitiveId))
+      ];
+      if (!ids.length) continue;
+      const primitiveApi =
+        type === "line" ? eda.pcb_PrimitiveLine : type === "arc" ? eda.pcb_PrimitiveArc : eda.pcb_PrimitivePolyline;
+      await primitiveApi.delete(ids);
+    }
+  };
+
   if (op.action === "clear") {
     const existing = await getBoardOutlineSummary(api);
-    if (existing.segments.length > 0 && eda.pcb_PrimitiveLine?.delete) {
-      const ids = existing.segments.map((s) => s.primitiveId).filter(Boolean);
-      if (ids.length > 0) {
-        await eda.pcb_PrimitiveLine.delete(ids);
-      }
-    }
+    await clearSegments(existing.segments);
 
     const readback = await getBoardOutlineSummary(api);
     if (readback.segmentCount > 0) {
@@ -608,15 +664,14 @@ export async function executeBoardOutlineMutation(
   }
 
   if (op.action === "set_rectangle" || op.action === "set_polygon") {
+    const usePolyline = Boolean(eda.pcb_PrimitivePolyline?.create && eda.pcb_MathPolygon?.createPolygon);
+    if (!usePolyline && !eda.pcb_PrimitiveLine?.create) {
+      throw apiError("unsupported_api", "EasyEDA Pro board outline creation API is unavailable.");
+    }
     // 1. Clear existing segments if requested
     if (op.clearExisting) {
       const existing = await getBoardOutlineSummary(api);
-      if (existing.segments.length > 0 && eda.pcb_PrimitiveLine?.delete) {
-        const ids = existing.segments.map((s) => s.primitiveId).filter(Boolean);
-        if (ids.length > 0) {
-          await eda.pcb_PrimitiveLine.delete(ids);
-        }
-      }
+      await clearSegments(existing.segments);
     }
 
     // 2. Build vertices
@@ -634,18 +689,25 @@ export async function executeBoardOutlineMutation(
     }
 
     // 3. Create lines connecting consecutive vertices
-    if (!eda.pcb_PrimitiveLine?.create) {
-      throw apiError("unsupported_api", "EasyEDA Pro API method pcb_PrimitiveLine.create is unavailable.");
-    }
-
     const layerId = op.layerId ?? outlineLayer.id;
     const lineWidth = op.lineWidth ?? 0.2;
 
-    for (let i = 0; i < points.length; i++) {
-      const p1 = points[i];
-      const p2 = points[(i + 1) % points.length];
-      await eda.pcb_PrimitiveLine.create("", layerId, p1.x, p1.y, p2.x, p2.y, lineWidth, false);
-    }
+    if (usePolyline) {
+      const polygon = eda.pcb_MathPolygon.createPolygon([
+        points[0].x,
+        points[0].y,
+        "L",
+        ...points.slice(1).flatMap((point) => [point.x, point.y]),
+        points[0].x,
+        points[0].y
+      ]);
+      await eda.pcb_PrimitivePolyline.create("", layerId, polygon, lineWidth, false);
+    } else
+      for (let i = 0; i < points.length; i++) {
+        const p1 = points[i];
+        const p2 = points[(i + 1) % points.length];
+        await eda.pcb_PrimitiveLine.create("", layerId, p1.x, p1.y, p2.x, p2.y, lineWidth, false);
+      }
 
     // 4. Zoom to board outline if supported
     if (eda.pcb_Document?.zoomToBoardOutline) {

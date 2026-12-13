@@ -10,6 +10,23 @@ import {
 } from "./pcbCopperKeepoutMutations.js";
 
 describe("pcbCopperKeepoutMutations", () => {
+  it("enumerates native pours and copper fills without including assembly-layer fills", async () => {
+    const result = await fetchPcbCopperZones({
+      pcb_PrimitivePour: {
+        getAll: async () => [
+          { getState_PrimitiveId: () => "pour-1", getState_Layer: () => 1, getState_Net: () => "GND" }
+        ]
+      },
+      pcb_PrimitiveFill: {
+        getAll: async () => [
+          { getState_PrimitiveId: () => "fill-1", getState_Layer: () => 2, getState_Net: () => "GND" },
+          { primitiveId: "assembly-fill", layer: 10 }
+        ]
+      }
+    });
+    expect(result.total).toBe(2);
+    expect(result.zones.map((zone) => zone.primitiveId)).toEqual(["pour-1", "fill-1"]);
+  });
   beforeEach(() => {
     extensionMutations.invalidateAll();
   });

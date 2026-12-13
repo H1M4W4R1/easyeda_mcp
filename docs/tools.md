@@ -729,7 +729,7 @@ Returns `mutationId`, exact confirmation token `CONFIRM pcb:autolayout <mutation
 
 **Scope:** PCB RPC (`readOnlyHint: true`, default timeout: `30000` ms)
 
-Lists and inspects copper tracks and traces on the active PCB layout with net, layer, geometry coordinates (`startX`, `startY`, `endX`, `endY` in mm), line width, lock state, and calculated Euclidean length.
+Lists and inspects copper tracks and traces on the active PCB layout with net, layer, geometry coordinates (`startX`, `startY`, `endX`, `endY` in mil), line width, lock state, and calculated Euclidean length.
 
 **Parameters:**
 - **`net`** (`string`, _optional_): Filter tracks by connected electrical net name (e.g. `"GND"`, `"VCC"`).
@@ -746,7 +746,7 @@ Lists and inspects copper tracks and traces on the active PCB layout with net, l
 
 **Scope:** PCB RPC (`readOnlyHint: true`, default timeout: `30000` ms)
 
-Lists and inspects vias on the active PCB layout with net, center coordinates (`x`, `y` in mm), outer diameter, drill hole diameter, start/end layer connection, and lock state.
+Lists and inspects vias on the active PCB layout with net, center coordinates (`x`, `y` in mil), outer diameter, drill hole diameter, start/end layer connection, and lock state.
 
 **Parameters:**
 - **`net`** (`string`, _optional_): Filter vias by connected electrical net name (e.g. `"GND"`, `"VCC"`).
@@ -766,6 +766,8 @@ Stages creating, modifying, or destructively deleting copper tracks and vias on 
 
 Returns `mutationId`, exact confirmation token `CONFIRM pcb:<track|via>:<create|modify|delete> <mutationId>`, and structured `preview`. Previews expire after 5 minutes and require execution via `easyeda_confirmed_action` with `action="mutation"`.
 
+Coordinates, widths, lengths and diameters for the track/via tools use native PCB **mil** (1 mil = 0.0254 mm), as do component-move coordinates and deltas. The editor display setting (mm/mil/in) is separate from the SDK data unit. See [SYS_Unit](https://prodocs.easyeda.com/en/api/reference/pro-api.sys_unit.html) and [getFrontendDataUnit](https://prodocs.easyeda.com/en/api/reference/pro-api.sys_unit.getfrontenddataunit.html).
+
 **Parameters:**
 - **`entity`** (`"track" | "via"`, **required**): Entity type to mutate.
 - **`action`** (`"create" | "modify" | "delete"`, **required**): Operation to stage.
@@ -773,15 +775,15 @@ Returns `mutationId`, exact confirmation token `CONFIRM pcb:<track|via>:<create|
 - **`viaId`** (`string`, _optional_): Primitive ID of via to modify or delete.
 - **`net`** (`string`, _optional_): Net name for created track or via (e.g. `"GND"`, `"VCC"`).
 - **`layer`** (`string | number`, _optional_, default: `1`): Placement layer for created track.
-- **`startX`** (`number`, _optional_): Start X coordinate in mm (for track creation).
-- **`startY`** (`number`, _optional_): Start Y coordinate in mm (for track creation).
-- **`endX`** (`number`, _optional_): End X coordinate in mm (for track creation).
-- **`endY`** (`number`, _optional_): End Y coordinate in mm (for track creation).
-- **`lineWidth`** (`number`, _optional_, default: `0.254`): Track line width in mm.
-- **`x`** (`number`, _optional_): Center X coordinate in mm (for via creation).
-- **`y`** (`number`, _optional_): Center Y coordinate in mm (for via creation).
-- **`diameter`** (`number`, _optional_, default: `0.6`): Outer diameter in mm (for via creation).
-- **`holeDiameter`** (`number`, _optional_, default: `0.3`): Drill hole diameter in mm (for via creation).
+- **`startX`** (`number`, _optional_): Start X coordinate in mil (for track creation).
+- **`startY`** (`number`, _optional_): Start Y coordinate in mil (for track creation).
+- **`endX`** (`number`, _optional_): End X coordinate in mil (for track creation).
+- **`endY`** (`number`, _optional_): End Y coordinate in mil (for track creation).
+- **`lineWidth`** (`number`, _optional_, default: `10`): Track line width in mil.
+- **`x`** (`number`, _optional_): Center X coordinate in mil (for via creation).
+- **`y`** (`number`, _optional_): Center Y coordinate in mil (for via creation).
+- **`diameter`** (`number`, _optional_, default: `24`): Outer diameter in mil (for via creation).
+- **`holeDiameter`** (`number`, _optional_, default: `12`): Drill hole diameter in mil (for via creation).
 - **`properties`** (`object`, _optional_): Dictionary of properties to modify on existing track or via.
 - **`target`** (`object`, _optional_): Expected document target specification to assert against active canvas.
 - **`timeoutMs`** (`number`, _optional_, default: `30000`): RPC timeout in ms.

@@ -3,6 +3,8 @@ import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.
 import { extensionMutations } from "./mutationManager.js";
 import type { EasyEdaApi } from "../types.js";
 import type { MutationRecord } from "../../../src/mutation/contracts.js";
+import { isComponentPort, portState } from "./schematicPortAdapter.js";
+import { prepareSchematicPortMutation } from "./schematicPortBusMutations.js";
 
 export type ResolvedComponent = {
   primitiveId: string;
@@ -24,7 +26,8 @@ export async function findComponentInSchematic(api: () => EasyEdaApi, identifier
   const trimmed = identifier.trim();
   const upper = trimmed.toUpperCase();
 
-  for (const raw of rawComponents) {
+  for (const nativeRaw of rawComponents) {
+    const raw = portState(nativeRaw);
     if (!isRecord(raw)) continue;
     const primitiveId = String(raw.primitiveId ?? raw.id ?? raw.uuid ?? "").trim();
     const designator = String(raw.designator ?? raw.name ?? raw.displayName ?? raw.prefix ?? "").trim();
@@ -239,6 +242,28 @@ export async function prepareSchematicComponentMutation(
     if (params.footprint !== undefined) properties.footprint = String(params.footprint).trim();
     if (isNumber(params.rotation)) properties.rotation = Number(params.rotation);
     if (typeof params.mirror === "boolean") properties.mirror = params.mirror;
+
+    if (isComponentPort(comp.raw)) {
+      const unsupported = Object.keys(properties).filter((key) => !["net", "name", "x", "y", "rotation"].includes(key));
+      if (
+        unsupported.length ||
+        (properties.net !== undefined && properties.name !== undefined && properties.net !== properties.name)
+      ) {
+        throw apiError(
+          "capability_unavailable",
+          "Use the schematic port tool to edit this net port; the requested component properties are unsupported."
+        );
+      }
+      return prepareSchematicPortMutation(api, {
+        action: "modifyPort",
+        portId: comp.primitiveId,
+        name: properties.net ?? properties.name,
+        x: properties.x,
+        y: properties.y,
+        rotation: properties.rotation,
+        target: currentTarget
+      });
+    }
 
     const changedKeys = Object.keys(properties);
     if (changedKeys.length === 0) {

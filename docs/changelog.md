@@ -4,6 +4,17 @@ All notable changes to the EasyEDA Pro MCP server and browser extension are docu
 
 For packaged `.eext` and `.mcpb` downloads and checksums, see [GitHub Releases](https://github.com/VLab-Software/easyeda_mcp/releases).
 
+## Unreleased
+
+- Fix native positional argument order for PCB line and via creation, including external routing imports (#58).
+- Discover component-backed schematic net ports and rename their native net state when supported; reject unsupported edits during preparation and verify updated values on readback (#56).
+- Route net-port updates from the component tool through the port adapter instead of generic component modification.
+- Correct track, via and component-move tool descriptions to use native PCB mil units; use 10 mil track width and 24/12 mil via diameter/drill defaults.
+- Export real native project archives instead of fabricated metadata bundles, and await project metadata.
+- Request verbose native DRC, flatten grouped violations and reject incomplete checks.
+- Detect native pours and copper fills; resolve the board outline to layer 11 and support straight native outline polylines.
+- Do not report missing schematic pin data as zero pins, or unavailable schematic net enumeration as PCB-only nets.
+
 ## `1.4.1` (Extension `0.5.1`)
 
 - feat: reconcile single-page snapshots with native Protel2 netlists

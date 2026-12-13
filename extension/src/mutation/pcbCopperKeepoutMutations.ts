@@ -241,7 +241,19 @@ export async function fetchPcbCopperZones(
   let rawList: unknown[] = [];
   if (eda.pcb_PrimitiveCopperArea?.getAll) {
     rawList = toArray(await eda.pcb_PrimitiveCopperArea.getAll());
-  } else if (eda.pcb_PrimitiveRegion?.getAll) {
+  }
+  if (eda.pcb_PrimitivePour?.getAll) {
+    rawList.push(...toArray(await eda.pcb_PrimitivePour.getAll()));
+  }
+  if (eda.pcb_PrimitiveFill?.getAll) {
+    rawList.push(
+      ...toArray(await eda.pcb_PrimitiveFill.getAll()).filter((r) => {
+        const layer = getProp(r, "getState_Layer", ["layer", "layerId"]);
+        return Number(layer) === 1 || Number(layer) === 2 || (Number(layer) >= 15 && Number(layer) <= 46);
+      })
+    );
+  }
+  if (!rawList.length && eda.pcb_PrimitiveRegion?.getAll) {
     // Check if regions include copper zones
     const regions = toArray(await eda.pcb_PrimitiveRegion.getAll());
     rawList = regions.filter((r: any) => {

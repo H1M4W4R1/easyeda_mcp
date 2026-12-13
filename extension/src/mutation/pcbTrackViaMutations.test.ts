@@ -244,6 +244,32 @@ describe("pcbTrackViaMutations", () => {
   });
 
   describe("executePcbTrackViaMutation", () => {
+    it.each(["mm", "mil"])(
+      "uses native mil values and the positional line signature with UI units %s",
+      async (unit) => {
+        const track = {
+          primitiveId: "line-1",
+          net: "VIN_FU",
+          layer: 1,
+          startX: 100,
+          startY: 200,
+          endX: 300,
+          endY: 400,
+          lineWidth: 10
+        };
+        const create = vi.fn(async (...args: unknown[]) => {
+          expect(args).toEqual(["VIN_FU", 1, 100, 200, 300, 400, 10, false]);
+          return track;
+        });
+        const api = {
+          sys_Unit: { getFrontendDataUnit: async () => unit },
+          pcb_PrimitiveLine: { create, getAll: async () => [track] }
+        };
+        const result = await executePcbTrackViaMutation(() => api, { entity: "track", action: "create", ...track });
+        expect(result.readback.primitiveId).toBe("line-1");
+        expect(create).toHaveBeenCalledOnce();
+      }
+    );
     it("executes track create and verifies readback", async () => {
       const createdTrack = {
         getState_PrimitiveId: () => "trk-created-1",
@@ -333,6 +359,7 @@ describe("pcbTrackViaMutations", () => {
       });
       expect(createRes.executed).toBe(true);
       expect(createRes.readback.primitiveId).toBe("via-created-1");
+      expect(api.pcb_PrimitiveVia.create).toHaveBeenCalledWith("VCC", 50, 50, 0.4, 0.8);
 
       // Delete via
       const emptyApi = createMockApi([], []);

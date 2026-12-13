@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   parseSpecctraSes,
   parseEasyEdaRouterJson,
@@ -265,6 +265,52 @@ describe("pcbExternalImportMutations", () => {
   });
 
   describe("executePcbExternalImportMutation", () => {
+    it("imports routing using positional line/via APIs when the track API is absent", async () => {
+      const parsed = parseSpecctraSes(sampleSes);
+      const lines: unknown[] = [];
+      const vias: unknown[] = [];
+      const api = {
+        pcb_PrimitiveLine: {
+          create: vi.fn(async (...args: unknown[]) => {
+            lines.push(args);
+            return { getState_PrimitiveId: () => `line-${lines.length}` };
+          }),
+          getAll: async () => lines
+        },
+        pcb_PrimitiveVia: {
+          create: vi.fn(async (...args: unknown[]) => {
+            vias.push(args);
+            return { getState_PrimitiveId: () => `via-${vias.length}` };
+          }),
+          getAll: async () => vias
+        }
+      };
+      const res = await executePcbExternalImportMutation(
+        () => api,
+        { action: "import_external", parsedData: parsed },
+        { totalTracks: 0, totalVias: 0 }
+      );
+      const track = parsed.tracks[0];
+      expect(api.pcb_PrimitiveLine.create).toHaveBeenNthCalledWith(
+        1,
+        track.net,
+        track.layer,
+        track.startX,
+        track.startY,
+        track.endX,
+        track.endY,
+        track.width,
+        false
+      );
+      const via = parsed.vias[0];
+      expect(api.pcb_PrimitiveVia.create).toHaveBeenCalledWith(via.net, via.x, via.y, via.hole, via.diameter);
+      expect(res.readback).toMatchObject({
+        createdTracksCount: 3,
+        createdViasCount: 1,
+        finalTracksTotal: 3,
+        verified: true
+      });
+    });
     it("executes track and via creation and validates readback", async () => {
       const createdTracks: any[] = [];
       const createdVias: any[] = [];
@@ -281,8 +327,8 @@ describe("pcbExternalImportMutations", () => {
           getAll: async () => Array.from({ length: totalTracks }, (_, i) => ({ primitiveId: `trk-${i}` }))
         },
         pcb_PrimitiveVia: {
-          create: async (v: any) => {
-            createdVias.push(v);
+          create: async (net: string, x: number, y: number, holeDiameter: number, diameter: number) => {
+            createdVias.push({ net, x, y, holeDiameter, diameter });
             totalVias++;
             return `via-${totalVias}`;
           },
@@ -305,6 +351,13 @@ describe("pcbExternalImportMutations", () => {
       expect(res.readback.createdViasCount).toBe(1);
       expect(createdTracks[0].net).toBe("GND");
       expect(createdVias[0].net).toBe("GND");
+      expect(createdVias[0]).toEqual({
+        net: parsed.vias[0].net,
+        x: parsed.vias[0].x,
+        y: parsed.vias[0].y,
+        holeDiameter: parsed.vias[0].hole,
+        diameter: parsed.vias[0].diameter
+      });
     });
 
     it("throws readback_incomplete if created primitives are not reflected in readback", async () => {

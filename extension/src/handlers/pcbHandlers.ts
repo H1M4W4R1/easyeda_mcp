@@ -32,6 +32,7 @@ import { inspectPcb3d, fetchPcb3dView } from "../reporting/pcb3dInspection.js";
 import type { EasyEdaApi, RpcHandler } from "../types.js";
 import {
   filterAndLimitViolations,
+  flattenDrcViolations,
   normalizeDrcViolation,
   summarizeDrcViolations,
   type EditorDrcComparison
@@ -174,7 +175,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       throw apiError("wrong_document", "Open a PCB document before running DRC checks.");
     }
 
-    ensureApi("pcb_Drc", "check", eda);
+    if (!eda.pcb_Drc?.checkDetailed) ensureApi("pcb_Drc", "check", eda);
     const strict = params.strict !== false;
     const compareWithEditor = params.compareWithEditor !== false;
     const limit = typeof params.limit === "number" && params.limit > 0 ? Math.min(params.limit, 500) : 100;
@@ -184,7 +185,9 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
     const startedAt = Date.now();
     let rawResult: unknown;
     try {
-      rawResult = await eda.pcb_Drc.check(strict);
+      rawResult = eda.pcb_Drc.checkDetailed
+        ? await eda.pcb_Drc.checkDetailed()
+        : await eda.pcb_Drc.check(strict, false, true);
     } catch (err) {
       throw apiError("drc_failed", `Native PCB DRC check failed: ${(err as Error)?.message || String(err)}`);
     }
@@ -200,6 +203,9 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       passed = rawResult.length === 0;
     } else if (rawResult && typeof rawResult === "object") {
       const rawObj = rawResult as Record<string, any>;
+      if (["incomplete", "notChecked", "checking"].includes(rawObj.state) || rawObj.failedItems > 0) {
+        throw apiError("drc_incomplete", "Native DRC could not check all rules; the result is incomplete.");
+      }
       if (Array.isArray(rawObj.errors)) {
         rawViolations.push(...rawObj.errors);
         nativeReportedErrors = rawObj.errors.length;
@@ -231,6 +237,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       }
     }
 
+    rawViolations = flattenDrcViolations(rawViolations);
     const normalizedViolations = rawViolations.map((v, i) => normalizeDrcViolation(v, i));
     const summary = summarizeDrcViolations(normalizedViolations);
 

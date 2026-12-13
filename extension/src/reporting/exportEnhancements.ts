@@ -1,4 +1,4 @@
-import { inferDocumentType, sanitize, timestamp, toArray } from "../helpers.js";
+import { apiError, inferDocumentType, sanitize, timestamp, toArray } from "../helpers.js";
 import type { EasyEdaApi } from "../types.js";
 
 export type ExportImageFormat = "png" | "svg" | "jpg";
@@ -536,14 +536,14 @@ export async function exportProjectArchive(
   const baseName = params.fileName?.trim() || `easyeda-project-${timestamp()}`;
   const fileName = baseName.endsWith(`.${format}`) ? baseName : `${baseName}.${format}`;
 
-  const projInfo = eda.dmt_Project?.getCurrentProjectInfo?.() ?? {};
+  const projInfo = (await eda.dmt_Project?.getCurrentProjectInfo?.()) ?? {};
   const projectName = projInfo.title ?? projInfo.name ?? "EasyEDA_Project";
-  const projectId = projInfo.uuid ?? projInfo.id ?? "proj-1";
+  const projectId = projInfo.uuid ?? projInfo.id;
 
   // Gather documents manifest
   const docList: Array<Record<string, unknown>> = [];
   try {
-    const rawDocs = eda.dmt_Project?.getProjectData?.() ?? eda.dmt_Document?.getAllDocument?.();
+    const rawDocs = (await eda.dmt_Project?.getProjectData?.()) ?? (await eda.dmt_Document?.getAllDocument?.());
     const list = toArray(rawDocs);
     for (const item of list) {
       if (item && typeof item === "object") {
@@ -560,29 +560,22 @@ export async function exportProjectArchive(
   }
 
   let rawResult: unknown;
-  if (eda.dmt_Project?.exportProject) {
+  if (format === "epro" && eda.sys_FileManager?.getProjectFile) {
+    rawResult = await eda.sys_FileManager.getProjectFile(baseName, undefined, "epro");
+  } else if (eda.dmt_Project?.exportProject) {
     rawResult = await eda.dmt_Project.exportProject(baseName, format);
-  } else if (eda.dmt_Document?.export) {
-    rawResult = await eda.dmt_Document.export(format);
-  } else if (eda.dmt_Project?.getProjectData) {
-    rawResult = await eda.dmt_Project.getProjectData();
+  } else {
+    throw apiError(
+      "capability_unavailable",
+      `Native project archive export for '${format}' is unavailable. Use epro with sys_FileManager.getProjectFile.`
+    );
   }
 
-  // Fallback bundle JSON for mock/test environments
   if (!rawResult) {
-    const archiveBundle = {
-      project: { id: projectId, name: projectName, exportedAt: new Date().toISOString() },
-      manifest: {
-        format,
-        documentsCount: docList.length,
-        documents: docList
-      },
-      settings: {
-        includeLibraries: params.includeLibraries !== false,
-        includeHistory: Boolean(params.includeHistory)
-      }
-    };
-    rawResult = JSON.stringify(archiveBundle, null, 2);
+    throw apiError(
+      "export_failed",
+      "Native project export returned no archive. Check that a project is open and Download Project permission is available."
+    );
   }
 
   const mimeType = format === "json" ? "application/json" : "application/zip";

@@ -15,33 +15,69 @@ describe("PCB Board Outline Mutations & Inspection", () => {
   });
 
   describe("resolveBoardOutlineLayer", () => {
+    it("does not select Bottom Assembly Layer 10 before Board Outline Layer 11", async () => {
+      const layer = await resolveBoardOutlineLayer({
+        pcb_Layer: {
+          getAllLayers: async () => [
+            { id: 10, name: "Bottom Assembly Layer" },
+            { id: 11, name: "Board Outline Layer" }
+          ]
+        }
+      });
+      expect(layer.id).toBe(11);
+    });
     it("finds board outline layer dynamically from getAllLayers", async () => {
       const eda = {
         pcb_Layer: {
           getAllLayers: vi.fn(async () => [
             { id: 1, name: "TopLayer", type: "signal" },
-            { id: 10, name: "BoardOutline", type: "boardoutline" }
+            { id: 11, name: "BoardOutline", type: "boardoutline" }
           ])
         }
       };
 
       const layer = await resolveBoardOutlineLayer(eda);
-      expect(layer).toEqual({ id: 10, name: "BoardOutline" });
+      expect(layer).toEqual({ id: 11, name: "BoardOutline" });
     });
 
-    it("falls back to default layer 10 if layers are absent", async () => {
+    it("falls back to default layer 11 if layers are absent", async () => {
       const layer = await resolveBoardOutlineLayer({});
-      expect(layer).toEqual({ id: 10, name: "BoardOutline" });
+      expect(layer).toEqual({ id: 11, name: "BoardOutline" });
     });
   });
 
   describe("getBoardOutlineSummary", () => {
+    it("creates, reads and clears a native closed board-outline polyline", async () => {
+      let polyline: any;
+      const create = vi.fn(async (_net, layer, polygon, lineWidth) => {
+        polyline = { primitiveId: "outline-1", layer, polygon, lineWidth };
+      });
+      const remove = vi.fn(async () => {
+        polyline = undefined;
+      });
+      const api = {
+        dmt_SelectControl: { getCurrentDocumentInfo: async () => ({ uuid: "pcb-1", documentType: 3 }) },
+        pcb_MathPolygon: { createPolygon: (source: unknown[]) => ({ getSource: () => source }) },
+        pcb_PrimitivePolyline: { create, getAll: async () => (polyline ? [polyline] : []), delete: remove }
+      };
+      const result = await executeBoardOutlineMutation(() => api, {
+        action: "set_rectangle",
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 50
+      });
+      expect(create).toHaveBeenCalledWith("", 11, expect.anything(), 0.2, false);
+      expect(result.readback).toMatchObject({ segmentCount: 4, isClosed: true, verified: true });
+      await executeBoardOutlineMutation(() => api, { action: "clear" });
+      expect(remove).toHaveBeenCalledWith(["outline-1"]);
+    });
     it("computes bounds, closure, perimeter, and area for rectangular lines", async () => {
       const lines = [
-        { primitiveId: "l1", layer: 10, startX: 0, startY: 0, endX: 100, endY: 0 },
-        { primitiveId: "l2", layer: 10, startX: 100, startY: 0, endX: 100, endY: 50 },
-        { primitiveId: "l3", layer: 10, startX: 100, startY: 50, endX: 0, endY: 50 },
-        { primitiveId: "l4", layer: 10, startX: 0, startY: 50, endX: 0, endY: 0 }
+        { primitiveId: "l1", layer: 11, startX: 0, startY: 0, endX: 100, endY: 0 },
+        { primitiveId: "l2", layer: 11, startX: 100, startY: 0, endX: 100, endY: 50 },
+        { primitiveId: "l3", layer: 11, startX: 100, startY: 50, endX: 0, endY: 50 },
+        { primitiveId: "l4", layer: 11, startX: 0, startY: 50, endX: 0, endY: 0 }
       ];
 
       const api = () => ({
@@ -53,7 +89,7 @@ describe("PCB Board Outline Mutations & Inspection", () => {
           }))
         },
         pcb_Layer: {
-          getAllLayers: vi.fn(async () => [{ id: 10, name: "BoardOutline" }])
+          getAllLayers: vi.fn(async () => [{ id: 11, name: "BoardOutline" }])
         },
         pcb_PrimitiveLine: {
           getAll: vi.fn(async () => lines)
@@ -79,8 +115,8 @@ describe("PCB Board Outline Mutations & Inspection", () => {
 
     it("detects unclosed open path outlines", async () => {
       const lines = [
-        { primitiveId: "l1", layer: 10, startX: 0, startY: 0, endX: 100, endY: 0 },
-        { primitiveId: "l2", layer: 10, startX: 100, startY: 0, endX: 100, endY: 50 }
+        { primitiveId: "l1", layer: 11, startX: 0, startY: 0, endX: 100, endY: 0 },
+        { primitiveId: "l2", layer: 11, startX: 100, startY: 0, endX: 100, endY: 50 }
       ];
 
       const api = () => ({
@@ -201,10 +237,10 @@ describe("PCB Board Outline Mutations & Inspection", () => {
 
     it("prepares clear action when outline exists", async () => {
       const existingLines = [
-        { primitiveId: "l1", layer: 10, startX: 0, startY: 0, endX: 50, endY: 0 },
-        { primitiveId: "l2", layer: 10, startX: 50, startY: 0, endX: 50, endY: 50 },
-        { primitiveId: "l3", layer: 10, startX: 50, startY: 50, endX: 0, endY: 50 },
-        { primitiveId: "l4", layer: 10, startX: 0, startY: 50, endX: 0, endY: 0 }
+        { primitiveId: "l1", layer: 11, startX: 0, startY: 0, endX: 50, endY: 0 },
+        { primitiveId: "l2", layer: 11, startX: 50, startY: 0, endX: 50, endY: 50 },
+        { primitiveId: "l3", layer: 11, startX: 50, startY: 50, endX: 0, endY: 50 },
+        { primitiveId: "l4", layer: 11, startX: 0, startY: 50, endX: 0, endY: 0 }
       ];
 
       const api = mockPcbApi(existingLines);
@@ -227,7 +263,7 @@ describe("PCB Board Outline Mutations & Inspection", () => {
     });
 
     it("prepares modify_segment for an existing segment", async () => {
-      const existingLines = [{ primitiveId: "l1", layer: 10, startX: 0, startY: 0, endX: 50, endY: 0 }];
+      const existingLines = [{ primitiveId: "l1", layer: 11, startX: 0, startY: 0, endX: 50, endY: 0 }];
 
       const api = mockPcbApi(existingLines);
       const prepared = (await prepareBoardOutlineMutation(api, {
@@ -273,7 +309,7 @@ describe("PCB Board Outline Mutations & Inspection", () => {
           }))
         },
         pcb_Layer: {
-          getAllLayers: vi.fn(async () => [{ id: 10, name: "BoardOutline" }])
+          getAllLayers: vi.fn(async () => [{ id: 11, name: "BoardOutline" }])
         },
         pcb_PrimitiveLine: {
           getAll: vi.fn(async () => linesState),
@@ -316,10 +352,10 @@ describe("PCB Board Outline Mutations & Inspection", () => {
 
     it("clears board outline and verifies via confirmed_action integration", async () => {
       let linesState = [
-        { primitiveId: "l1", layer: 10, startX: 0, startY: 0, endX: 50, endY: 0 },
-        { primitiveId: "l2", layer: 10, startX: 50, startY: 0, endX: 50, endY: 50 },
-        { primitiveId: "l3", layer: 10, startX: 50, startY: 50, endX: 0, endY: 50 },
-        { primitiveId: "l4", layer: 10, startX: 0, startY: 50, endX: 0, endY: 0 }
+        { primitiveId: "l1", layer: 11, startX: 0, startY: 0, endX: 50, endY: 0 },
+        { primitiveId: "l2", layer: 11, startX: 50, startY: 0, endX: 50, endY: 50 },
+        { primitiveId: "l3", layer: 11, startX: 50, startY: 50, endX: 0, endY: 50 },
+        { primitiveId: "l4", layer: 11, startX: 0, startY: 50, endX: 0, endY: 0 }
       ];
 
       const api = () => ({
@@ -331,7 +367,7 @@ describe("PCB Board Outline Mutations & Inspection", () => {
           }))
         },
         pcb_Layer: {
-          getAllLayers: vi.fn(async () => [{ id: 10, name: "BoardOutline" }])
+          getAllLayers: vi.fn(async () => [{ id: 11, name: "BoardOutline" }])
         },
         pcb_PrimitiveLine: {
           getAll: vi.fn(async () => linesState),

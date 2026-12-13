@@ -13,6 +13,7 @@ import { assertDocumentTargetMatch, extractDocumentIdentity, type DocumentIdenti
 import { extensionMutations } from "./mutationManager.js";
 import type { EasyEdaApi } from "../types.js";
 import type { MutationRecord } from "../../../src/mutation/contracts.js";
+import { componentPortEditor, isComponentPort, portState } from "./schematicPortAdapter.js";
 
 export type SchematicPortType = "input" | "output" | "bidirectional" | "unspecified";
 
@@ -233,11 +234,12 @@ export function normalizePortType(raw: unknown): SchematicPortType {
 }
 
 export function normalizeSchematicPort(raw: unknown, includeRaw = false): NormalizedSchematicPort | null {
+  raw = portState(raw);
   if (!isRecord(raw)) return null;
   const primitiveId = pickString(raw, ["primitiveId", "id", "uuid", "gId"]);
   if (!primitiveId) return null;
 
-  const name = pickString(raw, ["name", "net", "netName", "displayName", "label"]) ?? "";
+  const name = pickString(raw, ["net", "name", "netName", "displayName", "label"]) ?? "";
   const rawType = raw.portType ?? raw.type ?? raw.direction ?? raw.flagType;
   const portType = normalizePortType(rawType);
   const x = numeric(raw.x) ?? 0;
@@ -484,12 +486,8 @@ export async function fetchSchematicPortsBusesReport(
     } else if (eda.sch_PrimitivePort?.getAll) {
       rawPorts = toArray(await optionalCall(() => eda.sch_PrimitivePort.getAll()));
     } else if (eda.sch_PrimitiveComponent?.getAll) {
-      const allComponents = toArray(await optionalCall(() => eda.sch_PrimitiveComponent.getAll(undefined, true)));
-      rawPorts = allComponents.filter((c) => {
-        if (!isRecord(c)) return false;
-        const type = String(c.type ?? c.itemType ?? c.primitiveType ?? "").toLowerCase();
-        return type === "netport" || type === "port" || type === "net_port";
-      });
+      const allComponents = toArray(await optionalCall(() => eda.sch_PrimitiveComponent.getAll(undefined, false)));
+      rawPorts = allComponents.filter(isComponentPort);
     }
 
     for (const p of rawPorts) {
@@ -672,6 +670,10 @@ export async function prepareSchematicPortMutation(
 
     if (changedKeys.length === 0) {
       throw apiError("no_changes", "No property changes specified for port modification.");
+    }
+
+    if (!eda.sch_PrimitiveNetPort?.modify && !eda.sch_PrimitivePort?.modify) {
+      await componentPortEditor(eda, portId, updates);
     }
 
     const operation = {
@@ -1155,14 +1157,25 @@ export async function executeSchematicPortMutation(
     } else if (eda.sch_PrimitivePort?.modify) {
       await eda.sch_PrimitivePort.modify(op.portId, op.properties);
     } else {
-      throw apiError(
-        "capability_unavailable",
-        "Schematic port modification (sch_PrimitiveNetPort.modify / sch_PrimitivePort.modify) is not available."
-      );
+      const edit = await componentPortEditor(eda, op.portId, op.properties);
+      await edit();
     }
 
     const report = await fetchSchematicPortsBusesReport(api, { includeBuses: false, includeBusEntries: false });
     const modifiedPort = report.ports.find((p) => p.primitiveId === op.portId);
+
+    const expected = { ...(isRecord(record.before) ? record.before : {}), ...op.properties };
+    if (
+      !modifiedPort ||
+      ["name", "portType", "x", "y", "rotation", "color"].some(
+        (key) => expected[key] !== undefined && modifiedPort[key as keyof NormalizedSchematicPort] !== expected[key]
+      )
+    ) {
+      throw apiError(
+        "readback_verification_failed",
+        `Port ${op.portId} did not retain the requested properties on readback.`
+      );
+    }
 
     return {
       executed: true,

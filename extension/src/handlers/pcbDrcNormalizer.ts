@@ -1,5 +1,16 @@
 import { isRecord, numeric, pickString, sanitize, stringOrUndefined } from "../helpers.js";
 
+/** Verbose DRC returns a category tree on older SDKs, rather than a flat list. */
+export function flattenDrcViolations(records: unknown[]): unknown[] {
+  return records.flatMap((record) => {
+    if (!isRecord(record)) return [record];
+    const children = record.children ?? record.violations ?? record.errors;
+    if (!Array.isArray(children)) return [record];
+    const rule = record.rule ?? record.ruleName ?? record.name ?? record.type;
+    return flattenDrcViolations(children).map((child) => (isRecord(child) ? { rule, ...child } : child));
+  });
+}
+
 export interface DrcEvidence {
   actual?: string | number;
   expected?: string | number;
