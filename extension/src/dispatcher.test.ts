@@ -55,9 +55,20 @@ describe("Extension RPC Dispatcher", () => {
     const dispatch = createDispatcher({}, (msg) => sent.push(msg));
 
     await dispatch("not json");
+    await dispatch("null");
+    await dispatch("[]");
     await dispatch(JSON.stringify({ kind: "ping" }));
     await dispatch(JSON.stringify({ kind: "call" })); // missing requestId / method
 
     expect(sent).toEqual([]);
+  });
+
+  it("rejects prototype methods and invalid parameter payloads", async () => {
+    const sent: any[] = [];
+    const dispatch = createDispatcher({ valid: () => true }, (msg) => sent.push(msg));
+    await dispatch(JSON.stringify({ kind: "call", requestId: "1", method: "toString" }));
+    await dispatch(JSON.stringify({ kind: "call", requestId: "2", method: "valid", params: [] }));
+    expect(sent[0].error.code).toBe("unknown_method");
+    expect(sent[1].error.code).toBe("invalid_parameters");
   });
 });

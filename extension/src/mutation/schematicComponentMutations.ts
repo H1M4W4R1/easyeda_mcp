@@ -5,6 +5,7 @@ import type { EasyEdaApi } from "../types.js";
 import type { MutationRecord } from "../../../src/mutation/contracts.js";
 import { isComponentPort, portState } from "./schematicPortAdapter.js";
 import { prepareSchematicPortMutation } from "./schematicPortBusMutations.js";
+import { verifyProperties } from "./writeVerification.js";
 
 export type ResolvedComponent = {
   primitiveId: string;
@@ -285,6 +286,9 @@ export async function prepareSchematicComponentMutation(
       rotation: comp.rotation,
       mirror: comp.mirror
     };
+    for (const key of changedKeys) {
+      if (!(key in before)) before[key] = (comp as Record<string, unknown>)[key] ?? comp.raw[key];
+    }
 
     const requestedAfter: Record<string, unknown> = {
       ...before,
@@ -505,19 +509,19 @@ export async function executeSchematicComponentMutation(
 
     // Readback verification
     const readback = await findComponentInSchematic(api, op.primitiveId);
-    if (op.properties.designator && readback.designator !== op.properties.designator) {
-      throw apiError(
-        "readback_verification_failed",
-        `Designator update mismatch: expected '${op.properties.designator}', got '${readback.designator}'.`
-      );
-    }
+    verifyProperties({ ...readback.raw, ...readback }, op.properties);
 
     return {
       executed: true,
       readback: {
         primitiveId: readback.primitiveId,
         designator: readback.designator,
-        properties: op.properties,
+        properties: Object.fromEntries(
+          Object.keys(op.properties).map((key) => [
+            key,
+            ({ ...readback.raw, ...readback } as Record<string, unknown>)[key]
+          ])
+        ),
         verified: true
       }
     };
@@ -532,7 +536,8 @@ export async function executeSchematicComponentMutation(
     try {
       await findComponentInSchematic(api, op.primitiveId);
       exists = true;
-    } catch {
+    } catch (error) {
+      if ((error as { code?: string })?.code !== "component_not_found") throw error;
       exists = false;
     }
 

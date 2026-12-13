@@ -1,3 +1,4 @@
+import { verifyProperties } from "./writeVerification.js";
 import {
   apiError,
   ensureApi,
@@ -101,6 +102,53 @@ export type PcbTrackViaOperation =
       action: "delete";
       viaId: string;
     };
+
+function validateOperation(op: PcbTrackViaOperation): void {
+  const props = op.action === "modify" ? op.properties : op.action === "create" ? op : {};
+  if (
+    op.entity === "via" &&
+    (("startLayer" in props && props.startLayer !== undefined) || ("endLayer" in props && props.endLayer !== undefined))
+  ) {
+    throw apiError(
+      "capability_unavailable",
+      "Via startLayer/endLayer are unsupported. EasyEDA requires a blind-via design rule; no write was dispatched."
+    );
+  }
+  if (op.action === "modify") {
+    const allowed =
+      op.entity === "track"
+        ? ["net", "layer", "lineWidth", "startX", "startY", "endX", "endY"]
+        : ["net", "x", "y", "diameter", "holeDiameter"];
+    if (Object.keys(props).some((key) => !allowed.includes(key)) || !Object.keys(props).length) {
+      throw apiError("invalid_parameters", "Unsupported or empty track/via properties.");
+    }
+  }
+  for (const [key, value] of Object.entries(props)) {
+    if (
+      ["x", "y", "startX", "startY", "endX", "endY", "lineWidth", "diameter", "holeDiameter"].includes(key) &&
+      value !== undefined
+    ) {
+      if (
+        !Number.isFinite(value) ||
+        (["lineWidth", "diameter", "holeDiameter"].includes(key) && (value as number) <= 0)
+      ) {
+        throw apiError(
+          "invalid_parameters",
+          `Invalid ${key}: expected a finite ${["lineWidth", "diameter", "holeDiameter"].includes(key) ? "positive " : ""}number.`
+        );
+      }
+    }
+  }
+  if (
+    "diameter" in props &&
+    "holeDiameter" in props &&
+    props.diameter !== undefined &&
+    props.holeDiameter !== undefined &&
+    props.holeDiameter >= props.diameter
+  ) {
+    throw apiError("invalid_parameters", "Via hole diameter must be smaller than its outer diameter.");
+  }
+}
 
 function getProp(obj: any, getterName: string, propNames: string[]): any {
   if (!obj || typeof obj !== "object") return undefined;
@@ -256,6 +304,7 @@ export async function preparePcbTrackViaMutation(
   params: Record<string, any>
 ): Promise<Record<string, unknown>> {
   const eda = api();
+
   const documentInfo = await optionalCall(() => eda.dmt_SelectControl?.getCurrentDocumentInfo?.());
   const currentTarget = extractDocumentIdentity(documentInfo, undefined, "native_api");
 
@@ -292,7 +341,7 @@ export async function preparePcbTrackViaMutation(
       if (startX === undefined || startY === undefined || endX === undefined || endY === undefined) {
         throw apiError("missing_parameters", "Track creation requires 'startX', 'startY', 'endX', and 'endY'.");
       }
-      const lineWidth = numeric(params.lineWidth) ?? 10;
+      const lineWidth = params.lineWidth === undefined ? 10 : params.lineWidth;
 
       const impact = `Creates PCB track on layer ${layer} (Net: ${net}, width: ${lineWidth} mil) from (${startX}, ${startY}) to (${endX}, ${endY}).`;
       const operation: PcbTrackViaOperation = {
@@ -307,6 +356,7 @@ export async function preparePcbTrackViaMutation(
         lineWidth
       };
 
+      validateOperation(operation);
       const record = extensionMutations.prepare({
         domain: "pcb",
         action: "createTrack",
@@ -355,6 +405,7 @@ export async function preparePcbTrackViaMutation(
         properties
       };
 
+      validateOperation(operation);
       const record = extensionMutations.prepare({
         domain: "pcb",
         action: "modifyTrack",
@@ -397,6 +448,7 @@ export async function preparePcbTrackViaMutation(
         trackId
       };
 
+      validateOperation(operation);
       const record = extensionMutations.prepare({
         domain: "pcb",
         action: "deleteTrack",
@@ -432,8 +484,8 @@ export async function preparePcbTrackViaMutation(
       if (x === undefined || y === undefined) {
         throw apiError("missing_parameters", "Via creation requires 'x' and 'y'.");
       }
-      const diameter = numeric(params.diameter) ?? 24;
-      const holeDiameter = numeric(params.holeDiameter) ?? 12;
+      const diameter = params.diameter === undefined ? 24 : params.diameter;
+      const holeDiameter = params.holeDiameter === undefined ? 12 : params.holeDiameter;
       const startLayer = params.startLayer;
       const endLayer = params.endLayer;
 
@@ -450,6 +502,7 @@ export async function preparePcbTrackViaMutation(
         endLayer
       };
 
+      validateOperation(operation);
       const record = extensionMutations.prepare({
         domain: "pcb",
         action: "createVia",
@@ -498,6 +551,7 @@ export async function preparePcbTrackViaMutation(
         properties
       };
 
+      validateOperation(operation);
       const record = extensionMutations.prepare({
         domain: "pcb",
         action: "modifyVia",
@@ -540,6 +594,7 @@ export async function preparePcbTrackViaMutation(
         viaId
       };
 
+      validateOperation(operation);
       const record = extensionMutations.prepare({
         domain: "pcb",
         action: "deleteVia",
@@ -573,6 +628,10 @@ export async function executePcbTrackViaMutation(
   before?: unknown
 ): Promise<{ executed: boolean; readback: Record<string, unknown> }> {
   const eda = api();
+  validateOperation(op);
+  if (op.entity === "track") {
+    if (!eda.pcb_PrimitiveTrack?.getAll) ensureApi("pcb_PrimitiveLine", "getAll", eda);
+  } else ensureApi("pcb_PrimitiveVia", "getAll", eda);
 
   if (op.entity === "track") {
     if (op.action === "create") {
@@ -619,10 +678,19 @@ export async function executePcbTrackViaMutation(
         limit: 10
       });
 
-      const matchedTrack = createdId ? tracks.find((t) => t.primitiveId === createdId) : tracks[0];
+      const matchedTrack = createdId ? tracks.find((t) => t.primitiveId === createdId) : undefined;
       if (!matchedTrack) {
-        throw apiError("readback_failed", "Created PCB track could not be verified on readback.");
+        throw apiError("write_readback_unknown", "Created PCB track could not be verified on readback.");
       }
+      verifyProperties(matchedTrack, {
+        net: op.net,
+        layer: op.layer,
+        startX: op.startX,
+        startY: op.startY,
+        endX: op.endX,
+        endY: op.endY,
+        lineWidth: op.lineWidth
+      });
 
       return {
         executed: true,
@@ -647,8 +715,9 @@ export async function executePcbTrackViaMutation(
       const { tracks } = await fetchPcbTracks(eda, { primitiveId: op.trackId, limit: 1 });
       const modifiedTrack = tracks[0];
       if (!modifiedTrack) {
-        throw apiError("readback_failed", `Modified PCB track '${op.trackId}' could not be read back.`);
+        throw apiError("write_readback_unknown", `Modified PCB track '${op.trackId}' could not be read back.`);
       }
+      verifyProperties(modifiedTrack, op.properties);
 
       return {
         executed: true,
@@ -704,10 +773,17 @@ export async function executePcbTrackViaMutation(
         limit: 10
       });
 
-      const matchedVia = createdId ? vias.find((v) => v.primitiveId === createdId) : vias[0];
+      const matchedVia = createdId ? vias.find((v) => v.primitiveId === createdId) : undefined;
       if (!matchedVia) {
-        throw apiError("readback_failed", "Created PCB via could not be verified on readback.");
+        throw apiError("write_readback_unknown", "Created PCB via could not be verified on readback.");
       }
+      verifyProperties(matchedVia, {
+        net: op.net,
+        x: op.x,
+        y: op.y,
+        diameter: op.diameter,
+        holeDiameter: op.holeDiameter
+      });
 
       return {
         executed: true,
@@ -727,8 +803,9 @@ export async function executePcbTrackViaMutation(
       const { vias } = await fetchPcbVias(eda, { primitiveId: op.viaId, limit: 1 });
       const modifiedVia = vias[0];
       if (!modifiedVia) {
-        throw apiError("readback_failed", `Modified PCB via '${op.viaId}' could not be read back.`);
+        throw apiError("write_readback_unknown", `Modified PCB via '${op.viaId}' could not be read back.`);
       }
+      verifyProperties(modifiedVia, op.properties);
 
       return {
         executed: true,

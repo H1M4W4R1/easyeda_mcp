@@ -145,7 +145,12 @@ describe("pcbBoardReports", () => {
         getAll: vi.fn(async () => [mockZone1])
       },
       pcb_Net: {
-        getAllNetsName: vi.fn(async () => ["GND", "VCC_3V3", "RESET"])
+        getAllNetsName: vi.fn(async () => ["GND", "VCC_3V3", "RESET"]),
+        getAllNets: vi.fn(async () => [
+          { name: "GND", isRouted: true },
+          { name: "VCC_3V3", isRouted: false, unroutedCount: 1 },
+          { name: "RESET", isRouted: false, unroutedCount: 1 }
+        ])
       },
       pcb_PrimitiveLine: {
         getAll: vi.fn(async () => [
@@ -293,7 +298,7 @@ describe("pcbBoardReports", () => {
       expect(report.categoryCounts.power).toBe(1);
       expect(report.categoryCounts.signal).toBe(1);
 
-      // GND is routed via copper zone
+      // Native connectivity confirms that GND is routed
       const gnd = report.nets.find((n) => n.net === "GND");
       expect(gnd).toBeDefined();
       expect(gnd?.category).toBe("ground");

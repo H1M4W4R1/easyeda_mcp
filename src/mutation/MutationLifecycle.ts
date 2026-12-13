@@ -22,10 +22,10 @@ export type ApplyMutationOptions<TData = unknown> = {
   mutationId: string;
   confirmation: string;
   currentTarget: DocumentIdentity;
-  currentBefore: TData;
+  currentBefore: TData | (() => Promise<TData>);
   execute: () => Promise<boolean | void>;
   readback: () => Promise<TData>;
-  readbackTarget?: DocumentIdentity;
+  readbackTarget?: DocumentIdentity | (() => Promise<DocumentIdentity>);
 };
 
 export class MutationLifecycle {
@@ -204,7 +204,8 @@ export class MutationLifecycle {
     // Verify baseline state has not drifted
     if (
       record.generation !== this.generation ||
-      canonicalJson(record.before) !== canonicalJson(options.currentBefore)
+      (typeof options.currentBefore !== "function" &&
+        canonicalJson(record.before) !== canonicalJson(options.currentBefore))
     ) {
       const error = new Error(
         "Document state changed since preview; mutation was blocked without dispatching"
@@ -223,6 +224,19 @@ export class MutationLifecycle {
     // cannot cancel an SDK write, so never release its lock or replay the write.
     const completion = (async () => {
       try {
+        if (typeof options.currentBefore === "function") {
+          const currentBefore = await (options.currentBefore as () => Promise<TData>)();
+          if (record.generation !== this.generation || canonicalJson(record.before) !== canonicalJson(currentBefore)) {
+            throw Object.assign(
+              new Error("Document state changed since preview; mutation was blocked without dispatching"),
+              { code: "stale_mutation" }
+            );
+          }
+          if (record.timedOutAt)
+            throw Object.assign(new Error("Mutation preflight exceeded its deadline; no write was dispatched"), {
+              code: "mutation_preflight_timeout"
+            });
+        }
         const execResult = await options.execute();
         if (execResult === false) {
           record.status = "failed";
@@ -234,9 +248,12 @@ export class MutationLifecycle {
           throw error;
         }
 
-        // Check target again after write
+        record.phase = "readback";
+        // Check freshly queried target again after write.
         if (options.readbackTarget) {
-          assertDocumentTargetMatch(record.target, options.readbackTarget, {
+          const target =
+            typeof options.readbackTarget === "function" ? await options.readbackTarget() : options.readbackTarget;
+          assertDocumentTargetMatch(record.target, target, {
             requireTabMatch: true,
             requirePageMatch: true
           });
@@ -249,7 +266,16 @@ export class MutationLifecycle {
         delete record.error;
         return this.public(record);
       } catch (error) {
-        if (record.phase === "readback" || (error as { code?: string })?.code === "write_readback_unknown") {
+        if (
+          record.phase === "readback" ||
+          [
+            "write_readback_unknown",
+            "readback_failed",
+            "readback_verification_failed",
+            "readback_incomplete",
+            "creation_failed"
+          ].includes((error as { code?: string })?.code ?? "")
+        ) {
           record.status = "unknown";
           record.error = `Write completed but readback could not be confirmed: ${error instanceof Error ? error.message : String(error)}`;
           return this.public(record);

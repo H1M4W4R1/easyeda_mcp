@@ -230,7 +230,9 @@ export function createSchematicHandlers(api: () => EasyEdaApi): Record<string, R
       ...toArray(pcb).map((item) => ({ source: "pcb", item })),
       ...toArray(schematic).map((item) => ({ source: "schematic", item }))
     ];
-    const matches = all.filter(({ item }) => JSON.stringify(item).toLowerCase().includes(query)).slice(0, limit);
+    const matches = all
+      .filter(({ item }) => JSON.stringify(simplifyPrimitive(item)).toLowerCase().includes(query))
+      .slice(0, limit);
 
     return {
       query,

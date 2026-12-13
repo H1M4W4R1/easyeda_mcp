@@ -1,9 +1,11 @@
+import { summarizeRouting } from "../routingStatus.js";
 import { milToMm } from "../pcbUnits.js";
 import {
   apiError,
   ensureApi,
   numeric,
   optionalCall,
+  primitiveState,
   sanitize,
   simplifyPrimitive,
   stringOrUndefined,
@@ -144,10 +146,10 @@ export async function getPcbComponents(api: () => EasyEdaApi): Promise<unknown[]
 
 export async function getPcbNetNames(api: () => EasyEdaApi): Promise<unknown[]> {
   const eda = api();
-  ensureApi("pcb_Net", "getAllNetsName", eda);
-  if (eda.pcb_Net.getAllNetsName) {
+  if (typeof eda.pcb_Net?.getAllNetsName === "function") {
     return toArray(await eda.pcb_Net.getAllNetsName());
   }
+  ensureApi("pcb_Net", "getAllNetName", eda);
   return toArray(await eda.pcb_Net.getAllNetName());
 }
 
@@ -387,46 +389,12 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       allNetsDetails = toArray(await optionalCall(() => eda.pcb_Net.getAllNets()));
     }
 
-    const unroutedNetNames: string[] = [];
-    let routedCount = 0;
-
-    if (allNetsDetails.length > 0) {
-      for (const net of allNetsDetails) {
-        const name = String(net.name ?? net.netName ?? "");
-        const isRouted = Boolean(
-          net.isRouted === true ||
-          (net.unroutedCount === 0 && (net.trackCount > 0 || net.routedCount > 0)) ||
-          (netLengths && (netLengths[name] ?? 0) > 0)
-        );
-        if (isRouted) {
-          routedCount++;
-        } else if (name) {
-          unroutedNetNames.push(name);
-        }
-      }
-    } else if (netLengths) {
-      for (const [name, len] of Object.entries(netLengths)) {
-        if (len > 0) {
-          routedCount++;
-        } else {
-          unroutedNetNames.push(name);
-        }
-      }
-    } else {
-      routedCount = names.length;
-    }
-
-    const totalNets = names.length;
-    const completionPercent = totalNets > 0 ? Math.round((routedCount / totalNets) * 1000) / 10 : 100;
+    const routing = summarizeRouting(names, allNetsDetails);
 
     const documentInfo = await optionalCall(() => eda.dmt_SelectControl?.getCurrentDocumentInfo?.());
     return {
       target: extractDocumentIdentity(documentInfo),
-      totalNets,
-      routedNets: routedCount,
-      unroutedNets: Math.max(0, totalNets - routedCount),
-      completionPercent,
-      unroutedNetNames: sanitize(unroutedNetNames),
+      ...routing,
       netNames: sanitize(names),
       ...(netLengths ? { netLengths, netLengthUnit: "mm" } : {})
     };
@@ -453,7 +421,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
     const rawComponents = await getPcbComponents(api);
     const all = [];
     for (const item of toArray(rawComponents)) {
-      const comp = item as Record<string, any>;
+      const comp = primitiveState(item);
       const simplified = simplifyPrimitive(comp);
       const layerId =
         comp?.layer ??
@@ -472,7 +440,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
       let compPads: Record<string, unknown>[] | undefined;
       let padCount: number | undefined;
       if (includePads || comp.pins || comp.pads) {
-        const rawPins = await getComponentPads(comp, api);
+        const rawPins = await getComponentPads(item as Record<string, any>, api);
         padCount = rawPins.length;
         if (includePads) {
           compPads = rawPins.map((pin) => normalizePcbPad(pin, comp, includeRaw));
@@ -481,7 +449,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
 
       let properties: Record<string, unknown> | undefined;
       if (includeProperties) {
-        properties = sanitize(comp?.properties ?? comp?.attributes ?? comp?.customProperties) as
+        properties = sanitize(comp?.otherProperty ?? comp?.properties ?? comp?.attributes ?? comp?.customProperties) as
           Record<string, unknown> | undefined;
       }
 

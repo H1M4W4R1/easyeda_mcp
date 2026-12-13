@@ -15,7 +15,9 @@ export function portState(raw: unknown): Record<string, any> {
     "x",
     "y",
     "rotation",
-    "mirror"
+    "mirror",
+    "value",
+    "footprint"
   ]) {
     const getter = raw[`getState_${key[0].toUpperCase()}${key.slice(1)}`];
     if (typeof getter === "function") state[key] = getter.call(raw);

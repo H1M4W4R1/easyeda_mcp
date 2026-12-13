@@ -128,6 +128,6 @@ describe("component-backed net ports (#56)", () => {
         params: { mutationId: prep.mutationId },
         confirmation: prep.confirmation
       })
-    ).rejects.toMatchObject({ code: "readback_verification_failed" });
+    ).resolves.toMatchObject({ status: "unknown" });
   });
 });

@@ -43,6 +43,75 @@ describe("MutationLifecycle", () => {
     expect(prepared.before.trackWidth).toBe(10);
   });
 
+  it("holds the execution lock while reading the fresh baseline", async () => {
+    const lifecycle = new MutationLifecycle();
+    const options = {
+      domain: "pcb",
+      action: "move",
+      target: baseTarget,
+      operation: {},
+      before: { x: 1 },
+      requestedAfter: { x: 2 },
+      scope: "component"
+    };
+    const prepared = lifecycle.prepare(options);
+    let release!: (value: { x: number }) => void;
+    const baseline = new Promise<{ x: number }>((resolve) => {
+      release = resolve;
+    });
+    const execute = vi.fn(async () => true);
+    const pending = lifecycle.apply({
+      mutationId: prepared.mutationId,
+      confirmation: prepared.confirmation,
+      currentTarget: baseTarget,
+      currentBefore: () => baseline,
+      execute,
+      readback: async () => ({ x: 2 })
+    });
+    expect(() => lifecycle.prepare(options)).toThrow("Another mutation");
+    expect(execute).not.toHaveBeenCalled();
+    release({ x: 1 });
+    expect(await pending).toMatchObject({ status: "applied" });
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a write if baseline retrieval exceeds the execution deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const lifecycle = new MutationLifecycle(20);
+      const prepared = lifecycle.prepare({
+        domain: "pcb",
+        action: "move",
+        target: baseTarget,
+        operation: {},
+        before: { x: 1 },
+        requestedAfter: { x: 2 },
+        scope: "component"
+      });
+      let release!: (value: { x: number }) => void;
+      const baseline = new Promise<{ x: number }>((resolve) => {
+        release = resolve;
+      });
+      const execute = vi.fn(async () => true);
+      const pending = lifecycle.apply({
+        mutationId: prepared.mutationId,
+        confirmation: prepared.confirmation,
+        currentTarget: baseTarget,
+        currentBefore: () => baseline,
+        execute,
+        readback: async () => ({ x: 2 })
+      });
+      await vi.advanceTimersByTimeAsync(25);
+      expect(await pending).toMatchObject({ status: "unknown" });
+      release({ x: 1 });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(execute).not.toHaveBeenCalled();
+      expect(lifecycle.get(prepared.mutationId).execution?.lockHeld).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("requires exact confirmation string to apply", async () => {
     const lifecycle = new MutationLifecycle();
     const prepared = lifecycle.prepare({

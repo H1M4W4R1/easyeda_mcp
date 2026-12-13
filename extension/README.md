@@ -64,3 +64,5 @@ Supports native PCB rule reads, edit previews, and confirmed updates (`CONFIRM e
 - Read, navigation, and export tools run directly.
 - Project-changing actions go through `easyeda_confirmed_action`.
 - Connection defaults are defined in `extension/src/bridgeConfig.ts`.
+- Routing percentages are `null` when native connectivity cannot be verified; see `countsKnown`, `unknownNetNames` and warnings.
+- Track/via mutations use native PCB mil units. Via `startLayer`/`endLayer` requests are rejected because blind/buried vias require an EasyEDA design rule that this tool does not configure.

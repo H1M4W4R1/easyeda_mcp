@@ -2,7 +2,7 @@ declare const eda: Record<string, any>;
 import type { RpcErrorPayload } from "../../src/protocol/messages.js";
 
 export function simplifyPrimitive(value: unknown): Record<string, unknown> {
-  const item = sanitize(value) as Record<string, unknown>;
+  const item = primitiveState(value);
   return {
     primitiveId: item.primitiveId ?? item.id ?? item.uuid,
     designator: item.designator ?? item.name ?? item.displayName ?? item.prefix,
@@ -11,8 +11,33 @@ export function simplifyPrimitive(value: unknown): Record<string, unknown> {
     x: item.x,
     y: item.y,
     layer: item.layer,
-    raw: item
+    raw: sanitize(item)
   };
+}
+
+/** SDK primitives expose state through prototype methods, not enumerable fields. */
+export function primitiveState(value: unknown): Record<string, any> {
+  if (!isRecord(value)) return {};
+  const item: Record<string, any> = { ...value };
+  for (const key of [
+    "primitiveId",
+    "primitiveType",
+    "designator",
+    "name",
+    "value",
+    "footprint",
+    "x",
+    "y",
+    "layer",
+    "rotation",
+    "mirror",
+    "primitiveLock",
+    "otherProperty"
+  ]) {
+    const getter = value[`getState_${key[0].toUpperCase()}${key.slice(1)}`];
+    if (typeof getter === "function") item[key] = getter.call(value);
+  }
+  return item;
 }
 
 export function normalizeBBox(
@@ -35,7 +60,7 @@ export function normalizeBBox(
 
 export function ensureApi(objectName: string, methodName: string, api?: Record<string, any>): void {
   const target = api ?? (typeof eda !== "undefined" ? eda : (globalThis as any).eda);
-  if (!target?.[objectName]?.[methodName]) {
+  if (typeof target?.[objectName]?.[methodName] !== "function") {
     throw apiError(
       "api_unavailable",
       `EasyEDA Pro API eda.${objectName}.${methodName} is unavailable in this context.`

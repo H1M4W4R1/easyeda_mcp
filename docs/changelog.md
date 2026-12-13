@@ -6,6 +6,14 @@ For packaged `.eext` and `.mcpb` downloads and checksums, see [GitHub Releases](
 
 ## Unreleased
 
+- Re-read mutation baselines under the execution lock and query the active document again after writes. Block stale previews and preserve uncertain write outcomes without replaying them.
+- Read component SDK getters when listing/searching native primitives. Fix the legacy PCB net-name API fallback.
+- Require returned primitive IDs and verify persisted properties for track/via writes and external imports; stop reusing existing copper zones or keepouts as evidence of creation.
+- Report routing completeness as unknown when native connectivity evidence is unavailable, including in net reports. Copper zones, segment counts and positive trace length no longer imply a fully connected net.
+- Reject unsupported via start/end layers and invalid dimensions before writing. Fix the extension's ES2020 typecheck.
+- Save the active document through its correct API and honor failed saves. Send only real File/Blob data to file export. Reject malformed RPC parameters and inherited handler names.
+- Navigate schematic canvases through schematic/editor APIs even when PCB APIs are also present, and honor native navigation failures.
+
 - Expand schematic ERC groups into individual violations with correct error/warning counts, native descriptions or known-rule explanations, and affected primitive, pin, sheet and net references. Explicitly flag missing detail/count data instead of inventing a violation for boolean-only SDK results.
 
 - Fix native positional argument order for PCB line and via creation, including external routing imports (#58).

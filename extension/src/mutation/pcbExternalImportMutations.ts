@@ -1,3 +1,6 @@
+import { verifyProperties } from "./writeVerification.js";
+import { normalizePcbTrack, normalizePcbVia } from "./pcbTrackViaMutations.js";
+import { primitiveState } from "../helpers.js";
 import { mmToMil } from "../pcbUnits.js";
 import { apiError, isRecord, numeric, optionalCall, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
@@ -9,7 +12,8 @@ function jsonUnitScale(json: Record<string, any>): number {
     .trim()
     .toLowerCase();
   const scales: Record<string, number> = { mm: 1, mil: 0.0254, inch: 25.4, um: 0.001 };
-  if (!Object.hasOwn(scales, unit)) throw apiError("unsupported_unit", `Unsupported import unit '${unit}'.`);
+  if (!Object.prototype.hasOwnProperty.call(scales, unit))
+    throw apiError("unsupported_unit", `Unsupported import unit '${unit}'.`);
   return scales[unit];
 }
 
@@ -723,6 +727,8 @@ export async function preparePcbExternalImportMutation(
   let initialTracksCount = 0;
   if (eda.pcb_PrimitiveTrack?.getAll) {
     initialTracksCount = toArray(await optionalCall(() => eda.pcb_PrimitiveTrack.getAll())).length;
+  } else if (eda.pcb_PrimitiveLine?.getAll) {
+    initialTracksCount = toArray(await eda.pcb_PrimitiveLine.getAll()).length;
   }
   let initialViasCount = 0;
   if (eda.pcb_PrimitiveVia?.getAll) {
@@ -810,7 +816,7 @@ export async function preparePcbExternalImportMutation(
 export async function executePcbExternalImportMutation(
   api: () => EasyEdaApi,
   op: Record<string, any>,
-  expectedBefore?: unknown
+  _expectedBefore?: unknown
 ): Promise<{ executed: true; readback: Record<string, unknown> }> {
   const eda = api();
   const parsedData = (op.parsedData ?? op.operation?.parsedData) as ParsedExternalData;
@@ -824,6 +830,18 @@ export async function executePcbExternalImportMutation(
   const createdViaIds: string[] = [];
   const createdLineIds: string[] = [];
   const modifiedComponents: string[] = [];
+  const expectedTracks = new Map<string, Record<string, unknown>>();
+  const expectedVias = new Map<string, Record<string, unknown>>();
+  const expectedLines = new Map<string, Record<string, unknown>>();
+  const expectedPlacements = new Map<string, Record<string, unknown>>();
+  const remember = (id: unknown, map: Map<string, Record<string, unknown>>, props: Record<string, unknown>) => {
+    if (!id || map.has(String(id)))
+      throw apiError(
+        "write_readback_unknown",
+        "Readback verification failed: creation did not return a unique primitive ID."
+      );
+    map.set(String(id), props);
+  };
 
   // 1. Execute layout placements
   if (parsedData.placements.length > 0) {
@@ -839,10 +857,20 @@ export async function executePcbExternalImportMutation(
     }
 
     for (const plc of parsedData.placements) {
+      if (!compMap.has(plc.designator.toUpperCase()))
+        throw apiError("component_not_found", `Import component ${plc.designator} was not found.`);
+    }
+    for (const plc of parsedData.placements) {
       const targetComp = compMap.get(plc.designator.toUpperCase());
       if (targetComp) {
         const primId = targetComp.getState_PrimitiveId?.() ?? targetComp.primitiveId ?? targetComp.id;
         await eda.pcb_PrimitiveComponent.modify(primId, {
+          x: mmToMil(plc.x),
+          y: mmToMil(plc.y),
+          rotation: plc.rotation ?? targetComp.getState_Rotation?.() ?? 0,
+          layer: plc.layer ?? targetComp.getState_Layer?.() ?? 1
+        });
+        expectedPlacements.set(String(primId), {
           x: mmToMil(plc.x),
           y: mmToMil(plc.y),
           rotation: plc.rotation ?? targetComp.getState_Rotation?.() ?? 0,
@@ -880,7 +908,16 @@ export async function executePcbExternalImportMutation(
             false
           );
       const id = typeof res === "string" ? res : (res?.getState_PrimitiveId?.() ?? res?.primitiveId ?? res?.id);
-      if (id) createdTrackIds.push(String(id));
+      remember(id, expectedTracks, {
+        net: trk.net,
+        layer: trk.layer,
+        startX: mmToMil(trk.startX),
+        startY: mmToMil(trk.startY),
+        endX: mmToMil(trk.endX),
+        endY: mmToMil(trk.endY),
+        lineWidth: mmToMil(trk.width)
+      });
+      createdTrackIds.push(String(id));
     }
   }
 
@@ -898,7 +935,14 @@ export async function executePcbExternalImportMutation(
         mmToMil(v.diameter)
       );
       const id = typeof res === "string" ? res : (res?.getState_PrimitiveId?.() ?? res?.primitiveId ?? res?.id);
-      if (id) createdViaIds.push(String(id));
+      remember(id, expectedVias, {
+        net: v.net,
+        x: mmToMil(v.x),
+        y: mmToMil(v.y),
+        holeDiameter: mmToMil(v.hole),
+        diameter: mmToMil(v.diameter)
+      });
+      createdViaIds.push(String(id));
     }
   }
 
@@ -928,47 +972,52 @@ export async function executePcbExternalImportMutation(
             lineWidth: mmToMil(0.2)
           });
       const id = typeof res === "string" ? res : (res?.getState_PrimitiveId?.() ?? res?.primitiveId ?? res?.id);
-      if (id) createdLineIds.push(String(id));
+      remember(id, expectedLines, {
+        layer: ln.layer,
+        startX: mmToMil(ln.startX),
+        startY: mmToMil(ln.startY),
+        endX: mmToMil(ln.endX),
+        endY: mmToMil(ln.endY),
+        lineWidth: mmToMil(0.2)
+      });
+      createdLineIds.push(String(id));
     }
   }
 
-  // 5. Readback verification: strictly query editor state to verify primitives were created
-  let finalTracksCount = 0;
-  if (eda.pcb_PrimitiveTrack?.getAll) {
-    finalTracksCount = toArray(await optionalCall(() => eda.pcb_PrimitiveTrack.getAll())).length;
-  } else if (eda.pcb_PrimitiveLine?.getAll) {
-    finalTracksCount = toArray(await optionalCall(() => eda.pcb_PrimitiveLine.getAll())).length;
+  // Returned IDs alone do not prove that the editor persisted a write.
+  const verifyList = (
+    raw: unknown[],
+    expected: Map<string, Record<string, unknown>>,
+    normalize: (value: unknown) => any
+  ) => {
+    const items = raw.map(normalize).filter(Boolean);
+    for (const [id, props] of expected) {
+      const actual = items.find((item) => item.primitiveId === id);
+      if (!actual)
+        throw apiError("write_readback_unknown", `Readback verification failed: imported primitive ${id} is missing.`);
+      verifyProperties(actual, props);
+    }
+  };
+  const trackApi = eda.pcb_PrimitiveTrack?.getAll ? eda.pcb_PrimitiveTrack : eda.pcb_PrimitiveLine;
+  const rawTracks = trackApi?.getAll ? toArray(await trackApi.getAll()) : [];
+  const rawVias = eda.pcb_PrimitiveVia?.getAll ? toArray(await eda.pcb_PrimitiveVia.getAll()) : [];
+  const rawLines = eda.pcb_PrimitiveLine?.getAll ? toArray(await eda.pcb_PrimitiveLine.getAll()) : rawTracks;
+  verifyList(rawTracks, expectedTracks, normalizePcbTrack);
+  verifyList(rawVias, expectedVias, normalizePcbVia);
+  verifyList(rawLines, expectedLines, normalizePcbTrack);
+  if (expectedPlacements.size) {
+    verifyList(toArray(await eda.pcb_PrimitiveComponent.getAll()), expectedPlacements, primitiveState);
   }
-  let finalViasCount = 0;
-  if (eda.pcb_PrimitiveVia?.getAll) {
-    finalViasCount = toArray(await optionalCall(() => eda.pcb_PrimitiveVia.getAll())).length;
-  }
-
-  const expectedTracks = parsedData.tracks.length;
-  const expectedVias = parsedData.vias.length;
-
-  const beforeObj = isRecord(expectedBefore) ? expectedBefore : {};
-  const beforeTracks = numeric(beforeObj.totalTracks) ?? 0;
-  const beforeVias = numeric(beforeObj.totalVias) ?? 0;
-
-  // Verify that newly created items are accounted for
-  if (
-    (expectedTracks > 0 && finalTracksCount < beforeTracks + expectedTracks && createdTrackIds.length === 0) ||
-    (expectedVias > 0 && finalViasCount < beforeVias + expectedVias && createdViaIds.length === 0)
-  ) {
-    throw apiError(
-      "readback_incomplete",
-      `Readback verification failed: expected tracks >= ${beforeTracks + expectedTracks} (found ${finalTracksCount}) and vias >= ${beforeVias + expectedVias} (found ${finalViasCount}). External import may have failed silently.`
-    );
-  }
+  const finalTracksCount = rawTracks.length;
+  const finalViasCount = rawVias.length;
 
   return {
     executed: true,
     readback: {
       format,
-      createdTracksCount: createdTrackIds.length > 0 ? createdTrackIds.length : expectedTracks,
-      createdViasCount: createdViaIds.length > 0 ? createdViaIds.length : expectedVias,
-      createdLinesCount: createdLineIds.length > 0 ? createdLineIds.length : parsedData.lines.length,
+      createdTracksCount: createdTrackIds.length,
+      createdViasCount: createdViaIds.length,
+      createdLinesCount: createdLineIds.length,
       modifiedComponentsCount: modifiedComponents.length,
       totalImportedPrimitives: parsedData.totalPrimitives,
       finalTracksTotal: finalTracksCount,

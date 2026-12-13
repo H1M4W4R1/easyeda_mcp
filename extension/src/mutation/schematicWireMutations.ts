@@ -121,7 +121,7 @@ export async function findWireById(api: () => EasyEdaApi, wireId: string): Promi
   ensureApi("sch_PrimitiveWire", "getAll", eda);
   const all = toArray(await eda.sch_PrimitiveWire.getAll());
   for (const w of all) {
-    if (isRecord(w) && String(w.primitiveId ?? w.id ?? w.uuid ?? "") === wireId) {
+    if (isRecord(w) && String(wireReadbackData(w).primitiveId ?? "") === wireId) {
       return wireReadbackData(w);
     }
   }

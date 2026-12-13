@@ -272,15 +272,19 @@ describe("pcbExternalImportMutations", () => {
       const api = {
         pcb_PrimitiveLine: {
           create: vi.fn(async (...args: unknown[]) => {
-            lines.push(args);
-            return { getState_PrimitiveId: () => `line-${lines.length}` };
+            const [net, layer, startX, startY, endX, endY, lineWidth] = args;
+            const line = { primitiveId: `line-${lines.length + 1}`, net, layer, startX, startY, endX, endY, lineWidth };
+            lines.push(line);
+            return line;
           }),
           getAll: async () => lines
         },
         pcb_PrimitiveVia: {
           create: vi.fn(async (...args: unknown[]) => {
-            vias.push(args);
-            return { getState_PrimitiveId: () => `via-${vias.length}` };
+            const [net, x, y, holeDiameter, diameter] = args;
+            const via = { primitiveId: `via-${vias.length + 1}`, net, x, y, holeDiameter, diameter };
+            vias.push(via);
+            return via;
           }),
           getAll: async () => vias
         }
@@ -330,7 +334,7 @@ describe("pcbExternalImportMutations", () => {
             totalTracks++;
             return `trk-${totalTracks}`;
           },
-          getAll: async () => Array.from({ length: totalTracks }, (_, i) => ({ primitiveId: `trk-${i}` }))
+          getAll: async () => createdTracks.map((trk, i) => ({ ...trk, primitiveId: `trk-${i + 1}` }))
         },
         pcb_PrimitiveVia: {
           create: async (net: string, x: number, y: number, holeDiameter: number, diameter: number) => {
@@ -338,7 +342,7 @@ describe("pcbExternalImportMutations", () => {
             totalVias++;
             return `via-${totalVias}`;
           },
-          getAll: async () => Array.from({ length: totalVias }, (_, i) => ({ primitiveId: `via-${i}` }))
+          getAll: async () => createdVias.map((via, i) => ({ ...via, primitiveId: `via-${i + 1}` }))
         }
       });
 

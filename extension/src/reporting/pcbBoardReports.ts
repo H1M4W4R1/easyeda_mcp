@@ -1,3 +1,4 @@
+import { summarizeRouting } from "../routingStatus.js";
 import { milToMm, optionalMilToMm } from "../pcbUnits.js";
 import { apiError, numeric, optionalCall, stringOrUndefined, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
@@ -130,9 +131,9 @@ export interface NetSummaryItem {
   trackLengthMm: number;
   viaCount: number;
   copperZoneCount: number;
-  airwireCount: number;
-  routingStatus: "routed" | "partially_routed" | "unrouted";
-  completionPercent: number;
+  airwireCount: number | null;
+  routingStatus: "routed" | "partially_routed" | "unrouted" | "unknown";
+  completionPercent: number | null;
 }
 
 export interface NetReport {
@@ -147,7 +148,8 @@ export interface NetReport {
   routedNetsCount: number;
   partiallyRoutedNetsCount: number;
   unroutedNetsCount: number;
-  overallRoutingCompletionPercent: number;
+  unknownNetsCount: number;
+  overallRoutingCompletionPercent: number | null;
   totalTrackLengthMm: number;
   totalViasCount: number;
   totalCopperZonesCount: number;
@@ -757,6 +759,8 @@ export async function generatePcbNetReport(
   // Filter out empty net names
   netNames = [...new Set(netNames.filter(Boolean))];
 
+  const nativeDetails = eda.pcb_Net?.getAllNets ? toArray(await optionalCall(() => eda.pcb_Net.getAllNets())) : [];
+  const detailsByName = new Map(nativeDetails.map((net: any) => [String(net?.name ?? net?.netName ?? ""), net]));
   const items: NetSummaryItem[] = [];
   let totalTrackLengthMm = 0;
   let totalViasCount = 0;
@@ -771,33 +775,22 @@ export async function generatePcbNetReport(
     totalTrackLengthMm += trkData.length;
     totalViasCount += viaCount;
 
-    // Routing status calculation
-    let routingStatus: "routed" | "partially_routed" | "unrouted";
-    let completionPercent: number;
-
-    if (padCount <= 1) {
-      routingStatus = "routed";
-      completionPercent = 100;
-    } else {
-      const requiredSegments = padCount - 1;
-      // Copper zones provide connection for power/ground
-      const isPowerGnd = categorizeNet(net) !== "signal";
-      if (zoneCount > 0 && isPowerGnd) {
-        routingStatus = "routed";
-        completionPercent = 100;
-      } else if (trkData.count >= requiredSegments) {
-        routingStatus = "routed";
-        completionPercent = 100;
-      } else if (trkData.count > 0) {
-        routingStatus = "partially_routed";
-        completionPercent = Math.min(95, Math.round((trkData.count / requiredSegments) * 100));
-      } else {
-        routingStatus = "unrouted";
-        completionPercent = 0;
-      }
-    }
-
-    const airwireCount = routingStatus === "routed" ? 0 : Math.max(0, padCount - 1 - trkData.count);
+    const detail = detailsByName.get(net);
+    const status = summarizeRouting([net], detail ? [detail] : []);
+    const routingStatus: NetSummaryItem["routingStatus"] = !status.countsKnown
+      ? "unknown"
+      : status.routedNets === 1
+        ? "routed"
+        : trkData.count > 0
+          ? "partially_routed"
+          : "unrouted";
+    const completionPercent = status.completionPercent;
+    const airwireCount =
+      status.routedNets === 1
+        ? 0
+        : typeof detail?.unroutedCount === "number" && detail.unroutedCount >= 0
+          ? detail.unroutedCount
+          : null;
 
     items.push({
       net,
@@ -817,19 +810,23 @@ export async function generatePcbNetReport(
   let routedNetsCount = 0;
   let partiallyRoutedNetsCount = 0;
   let unroutedNetsCount = 0;
+  let unknownNetsCount = 0;
   const categoryCounts = { power: 0, ground: 0, signal: 0 };
 
   for (const item of items) {
     categoryCounts[item.category]++;
     if (item.routingStatus === "routed") routedNetsCount++;
     else if (item.routingStatus === "partially_routed") partiallyRoutedNetsCount++;
-    else unroutedNetsCount++;
+    else if (item.routingStatus === "unrouted") unroutedNetsCount++;
+    else unknownNetsCount++;
   }
 
   const overallRoutingCompletionPercent =
-    items.length > 0
-      ? Number((items.reduce((sum, item) => sum + item.completionPercent, 0) / items.length).toFixed(1))
-      : 100;
+    unknownNetsCount > 0
+      ? null
+      : items.length > 0
+        ? Number((items.reduce((sum, item) => sum + (item.completionPercent ?? 0), 0) / items.length).toFixed(1))
+        : 100;
 
   // Apply filters
   let filtered = items;
@@ -853,11 +850,12 @@ export async function generatePcbNetReport(
       unit: "mm"
     },
     inferenceLimits:
-      "Track lengths aggregate physical copper track lines. For power and ground planes, low-impedance flood connection is quantified through copper zone count.",
+      "Track lengths aggregate physical copper track lines. Connectivity requires native evidence; segment counts and copper zones do not prove that a net is fully routed.",
     totalNets: items.length,
     routedNetsCount,
     partiallyRoutedNetsCount,
     unroutedNetsCount,
+    unknownNetsCount,
     overallRoutingCompletionPercent,
     totalTrackLengthMm: Number(totalTrackLengthMm.toFixed(3)),
     totalViasCount,

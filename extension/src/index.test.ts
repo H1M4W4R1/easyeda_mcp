@@ -113,13 +113,15 @@ describe("EasyEDA extension bridge handlers", () => {
         getAll: vi.fn(async () => [])
       },
       sch_Document: {
-        save: vi.fn(async (uuid: string) => {
-          savedDocumentUuids.push(uuid);
+        save: vi.fn(async () => {
+          savedDocumentUuids.push("doc-123");
+          return true;
         })
       },
       pcb_ManufactureData: {
         getPickAndPlaceFile: vi.fn(async (fileName: string, format: string, unit: string) => ({
-          file: { name: `${fileName}.${format}`, content: `designator,x,y\nU1,10,20\n`, unit }
+          file: new File([`designator,x,y\nU1,10,20\n`], `${fileName}.${format}`),
+          unit
         }))
       },
       pcb_Drc: {
@@ -482,7 +484,7 @@ describe("EasyEDA extension bridge handlers", () => {
     });
   });
 
-  it("analyzes PCB routing status and calculates completion percent", async () => {
+  it("reports unknown routing completeness when only net lengths are available", async () => {
     const extension = await import("./index.js");
     extension.connect();
 
@@ -499,11 +501,12 @@ describe("EasyEDA extension bridge handlers", () => {
     expect(resultMessage.kind).toBe("result");
     expect(resultMessage.result).toMatchObject({
       totalNets: 4,
-      routedNets: 2,
-      unroutedNets: 2,
-      completionPercent: 50
+      countsKnown: false,
+      routedNets: null,
+      unroutedNets: null,
+      completionPercent: null
     });
-    expect(resultMessage.result.unroutedNetNames).toEqual(["SDA", "SCL"]);
+    expect(resultMessage.result.unknownNetNames).toEqual(["GND", "VCC_3V3", "SDA", "SCL"]);
     expect(resultMessage.result.netLengths).toMatchObject({
       GND: 150.5 * 0.0254,
       VCC_3V3: 80.2 * 0.0254,

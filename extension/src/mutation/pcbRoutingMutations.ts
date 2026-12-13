@@ -2,12 +2,16 @@ import { apiError, isRecord, optionalCall, toArray } from "../helpers.js";
 import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
 import { extensionMutations } from "./mutationManager.js";
 import type { EasyEdaApi } from "../types.js";
+import { summarizeRouting } from "../routingStatus.js";
 
 export type RoutingSummary = {
   totalNets: number;
-  routedNets: number;
-  unroutedNets: number;
-  completionPercent: number;
+  routedNets: number | null;
+  unroutedNets: number | null;
+  completionPercent: number | null;
+  countsKnown: boolean;
+  unknownNetNames: string[];
+  warnings: string[];
   unroutedNetNames: string[];
   target: Record<string, unknown>;
 };
@@ -49,10 +53,14 @@ export async function fetchRoutingSummary(api: () => EasyEdaApi): Promise<Routin
   const currentTarget = extractDocumentIdentity(documentInfo);
 
   let netNames: string[] = [];
-  if (eda.pcb_Net?.getAllNetsName) {
-    netNames = toArray(await optionalCall(() => eda.pcb_Net.getAllNetsName())).map(String);
-  } else if (eda.pcb_Net?.getAllNetName) {
-    netNames = toArray(await optionalCall(() => eda.pcb_Net.getAllNetName())).map(String);
+  let namesKnown = false;
+  const nameMethod = eda.pcb_Net?.getAllNetsName ? "getAllNetsName" : "getAllNetName";
+  if (eda.pcb_Net?.[nameMethod]) {
+    const result = await optionalCall(() => eda.pcb_Net[nameMethod]());
+    if (Array.isArray(result)) {
+      netNames = result.map(String).filter(Boolean);
+      namesKnown = true;
+    }
   }
 
   let allNetsDetails: any[] = [];
@@ -60,34 +68,8 @@ export async function fetchRoutingSummary(api: () => EasyEdaApi): Promise<Routin
     allNetsDetails = toArray(await optionalCall(() => eda.pcb_Net.getAllNets()));
   }
 
-  const unroutedNetNames: string[] = [];
-  let routedCount = 0;
-
-  if (allNetsDetails.length > 0) {
-    for (const net of allNetsDetails) {
-      const name = String(net.name ?? net.netName ?? "");
-      const isRouted = Boolean(
-        net.isRouted === true || (net.unroutedCount === 0 && (net.trackCount > 0 || net.routedCount > 0))
-      );
-      if (isRouted) {
-        routedCount++;
-      } else if (name) {
-        unroutedNetNames.push(name);
-      }
-    }
-  } else {
-    routedCount = netNames.length;
-  }
-
-  const totalNets = netNames.length > 0 ? netNames.length : allNetsDetails.length;
-  const completionPercent = totalNets > 0 ? Math.round((routedCount / totalNets) * 1000) / 10 : 100;
-
   return {
-    totalNets,
-    routedNets: routedCount,
-    unroutedNets: unroutedNetNames.length,
-    completionPercent,
-    unroutedNetNames,
+    ...summarizeRouting(netNames, allNetsDetails, namesKnown),
     target: currentTarget as Record<string, unknown>
   };
 }
@@ -263,13 +245,18 @@ export async function executePcbRoutingMutation(
     }
 
     const routeFn = eda.pcb_Document.autoRouting ?? eda.pcb_Document.autoRoute;
-    await routeFn({
+    await routeFn.call(eda.pcb_Document, {
       nets: op.nets,
       ignoreNets: op.ignoreNets,
       keepExisting: op.keepExistingRoutes
     });
 
     const readback = await fetchRoutingSummary(api);
+    if (!readback.countsKnown)
+      throw apiError(
+        "write_readback_unknown",
+        "Native routing operation completed, but connectivity could not be verified."
+      );
     return {
       executed: true,
       readback: {
@@ -293,9 +280,14 @@ export async function executePcbRoutingMutation(
       );
     }
 
-    await unrouteFn({ nets: op.nets });
+    await unrouteFn.call(eda.pcb_Document, { nets: op.nets });
 
     const readback = await fetchRoutingSummary(api);
+    if (!readback.countsKnown)
+      throw apiError(
+        "write_readback_unknown",
+        "Native routing operation completed, but connectivity could not be verified."
+      );
     return {
       executed: true,
       readback: {
@@ -345,7 +337,8 @@ export async function preparePcbLayoutMutation(
     impact,
     scope: `document:${currentTarget.documentId ?? "active_pcb"}`,
     before: {
-      totalComponents: currentLayout.totalComponents
+      totalComponents: currentLayout.totalComponents,
+      components: currentLayout.components
     },
     requestedAfter: {
       action: "autolayout",
@@ -396,7 +389,7 @@ export async function executePcbLayoutMutation(
     );
   }
 
-  await layoutFn({ components: op.components });
+  await layoutFn.call(eda.pcb_Document, { components: op.components });
 
   const readback = await fetchLayoutSummary(api);
   return {

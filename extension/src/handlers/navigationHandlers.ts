@@ -1,4 +1,4 @@
-import { apiError, ensureApi, isNumber, normalizeBBox, optionalCall } from "../helpers.js";
+import { apiError, ensureApi, inferDocumentType, isNumber, normalizeBBox, optionalCall } from "../helpers.js";
 import type { EasyEdaApi, RpcHandler } from "../types.js";
 
 export async function zoomToRegion(
@@ -9,12 +9,16 @@ export async function zoomToRegion(
   bottom: number
 ): Promise<void> {
   const eda = api();
-  if (eda.pcb_Document?.navigateToRegion) {
-    await eda.pcb_Document.navigateToRegion(left, right, top, bottom);
+  if (eda.dmt_EditorControl?.zoomToRegion) {
+    if ((await eda.dmt_EditorControl.zoomToRegion(left, right, top, bottom)) === false)
+      throw apiError("navigation_failed", "EasyEDA could not zoom to the region.");
     return;
   }
-  ensureApi("dmt_EditorControl", "zoomToRegion", eda);
-  await eda.dmt_EditorControl.zoomToRegion(left, right, top, bottom);
+  const documentType = inferDocumentType(await eda.dmt_SelectControl?.getCurrentDocumentInfo?.());
+  const documentApi = documentType === "pcb" || documentType === "footprint" ? "pcb_Document" : "sch_Document";
+  ensureApi(documentApi, "navigateToRegion", eda);
+  if ((await eda[documentApi].navigateToRegion(left, right, top, bottom)) === false)
+    throw apiError("navigation_failed", "EasyEDA could not navigate to the region.");
 }
 
 export function createNavigationHandlers(
@@ -23,8 +27,15 @@ export function createNavigationHandlers(
 ): Record<string, RpcHandler> {
   async function navigateComponent(params: Record<string, any>): Promise<Record<string, unknown>> {
     const eda = api();
-    const result = await findComponentFn({ query: params.query, limit: 1 });
-    const first = (result.matches as any[])?.[0];
+    const type = inferDocumentType(await eda.dmt_SelectControl?.getCurrentDocumentInfo?.());
+    const source =
+      type === "pcb" || type === "footprint"
+        ? "pcb"
+        : type === "schematic" || type === "symbol"
+          ? "schematic"
+          : undefined;
+    const result = await findComponentFn({ query: params.query });
+    const first = (result.matches as any[])?.find((match) => !source || match.source === source);
     if (!first) {
       throw apiError("component_not_found", `No component matched "${params.query}".`);
     }
@@ -60,13 +71,17 @@ export function createNavigationHandlers(
   async function navigateRegion(params: Record<string, any>): Promise<Record<string, unknown>> {
     const eda = api();
     if (isNumber(params.x) && isNumber(params.y)) {
-      if (eda.pcb_Document?.navigateToCoordinates) {
-        await eda.pcb_Document.navigateToCoordinates(params.x, params.y);
-        return { navigated: true, mode: "coordinates", x: params.x, y: params.y };
-      }
       if (eda.dmt_EditorControl?.zoomTo) {
-        await eda.dmt_EditorControl.zoomTo(params.x, params.y, params.scaleRatio ?? 1);
+        if ((await eda.dmt_EditorControl.zoomTo(params.x, params.y, params.scaleRatio ?? 1)) === false)
+          throw apiError("navigation_failed", "EasyEDA could not navigate to the coordinates.");
         return { navigated: true, mode: "zoomTo", x: params.x, y: params.y, betaApi: true };
+      }
+      const type = inferDocumentType(await eda.dmt_SelectControl?.getCurrentDocumentInfo?.());
+      const documentApi = type === "pcb" || type === "footprint" ? "pcb_Document" : "sch_Document";
+      if (eda[documentApi]?.navigateToCoordinates) {
+        if ((await eda[documentApi].navigateToCoordinates(params.x, params.y)) === false)
+          throw apiError("navigation_failed", "EasyEDA could not navigate to the coordinates.");
+        return { navigated: true, mode: "coordinates", x: params.x, y: params.y };
       }
     }
 

@@ -385,7 +385,8 @@ export async function prepareBoardOutlineMutation(
         exists: beforeSummary.exists,
         bounds: beforeSummary.bounds,
         segmentCount: beforeSummary.segmentCount,
-        isClosed: beforeSummary.isClosed
+        isClosed: beforeSummary.isClosed,
+        segments: beforeSummary.segments
       },
       requestedAfter: {
         exists: true,
@@ -464,7 +465,8 @@ export async function prepareBoardOutlineMutation(
         exists: beforeSummary.exists,
         bounds: beforeSummary.bounds,
         segmentCount: beforeSummary.segmentCount,
-        isClosed: beforeSummary.isClosed
+        isClosed: beforeSummary.isClosed,
+        segments: beforeSummary.segments
       },
       requestedAfter: {
         exists: true,
@@ -516,7 +518,8 @@ export async function prepareBoardOutlineMutation(
       before: {
         exists: true,
         bounds: beforeSummary.bounds,
-        segmentCount: beforeSummary.segmentCount
+        segmentCount: beforeSummary.segmentCount,
+        segments: beforeSummary.segments
       },
       requestedAfter: {
         exists: false,

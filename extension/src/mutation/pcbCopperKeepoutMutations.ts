@@ -1,3 +1,4 @@
+import { verifyProperties } from "./writeVerification.js";
 import { milToMm, optionalMilToMm, optionalMmToMil, pointsToMil } from "../pcbUnits.js";
 import {
   apiError,
@@ -753,9 +754,9 @@ export async function executePcbCopperKeepoutMutation(
         limit: 10
       });
 
-      const matchedZone = createdId ? zones.find((z) => z.primitiveId === createdId) : zones[0];
+      const matchedZone = createdId ? zones.find((z) => z.primitiveId === createdId) : undefined;
       if (!matchedZone) {
-        throw apiError("readback_failed", "Created copper zone could not be verified on readback.");
+        throw apiError("write_readback_unknown", "Created copper zone could not be verified on readback.");
       }
 
       return {
@@ -781,9 +782,10 @@ export async function executePcbCopperKeepoutMutation(
       const { zones } = await fetchPcbCopperZones(eda, { primitiveId: op.zoneId, limit: 1 });
       const modifiedZone = zones[0];
       if (!modifiedZone) {
-        throw apiError("readback_failed", `Modified copper zone '${op.zoneId}' could not be read back.`);
+        throw apiError("write_readback_unknown", `Modified copper zone '${op.zoneId}' could not be read back.`);
       }
 
+      verifyProperties(modifiedZone, op.properties);
       return {
         executed: true,
         readback: {
@@ -807,7 +809,7 @@ export async function executePcbCopperKeepoutMutation(
       // Readback verification: verify it is gone
       const { zones } = await fetchPcbCopperZones(eda, { primitiveId: op.zoneId, limit: 1 });
       if (zones.length > 0) {
-        throw apiError("readback_failed", `Copper zone '${op.zoneId}' still exists after delete operation.`);
+        throw apiError("write_readback_unknown", `Copper zone '${op.zoneId}' still exists after delete operation.`);
       }
 
       return {
@@ -885,9 +887,9 @@ export async function executePcbCopperKeepoutMutation(
         limit: 10
       });
 
-      const matchedKeepout = createdId ? keepouts.find((k) => k.primitiveId === createdId) : keepouts[0];
+      const matchedKeepout = createdId ? keepouts.find((k) => k.primitiveId === createdId) : undefined;
       if (!matchedKeepout) {
-        throw apiError("readback_failed", "Created keepout could not be verified on readback.");
+        throw apiError("write_readback_unknown", "Created keepout could not be verified on readback.");
       }
 
       return {
@@ -913,9 +915,10 @@ export async function executePcbCopperKeepoutMutation(
       const { keepouts } = await fetchPcbKeepouts(eda, { primitiveId: op.keepoutId, limit: 1 });
       const modifiedKeepout = keepouts[0];
       if (!modifiedKeepout) {
-        throw apiError("readback_failed", `Modified keepout '${op.keepoutId}' could not be read back.`);
+        throw apiError("write_readback_unknown", `Modified keepout '${op.keepoutId}' could not be read back.`);
       }
 
+      verifyProperties(modifiedKeepout, op.properties);
       return {
         executed: true,
         readback: {
@@ -939,7 +942,7 @@ export async function executePcbCopperKeepoutMutation(
       // Readback verification
       const { keepouts } = await fetchPcbKeepouts(eda, { primitiveId: op.keepoutId, limit: 1 });
       if (keepouts.length > 0) {
-        throw apiError("readback_failed", `Keepout '${op.keepoutId}' still exists after delete operation.`);
+        throw apiError("write_readback_unknown", `Keepout '${op.keepoutId}' still exists after delete operation.`);
       }
 
       return {

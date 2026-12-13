@@ -454,7 +454,8 @@ export async function executePcbComponentMutation(
     try {
       await findComponentInPcb(api, op.primitiveId);
       exists = true;
-    } catch {
+    } catch (error) {
+      if ((error as { code?: string })?.code !== "component_not_found") throw error;
       exists = false;
     }
 

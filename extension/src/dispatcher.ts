@@ -9,21 +9,33 @@ export function createDispatcher(
   return async function handleMessage(raw: string): Promise<void> {
     let message: BridgeCallMessage;
     try {
-      message = JSON.parse(raw) as BridgeCallMessage;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+      message = parsed as BridgeCallMessage;
     } catch (error) {
       log("warn", "Ignored malformed MCP bridge message", error);
       return;
     }
 
-    if (message.kind !== "call" || !message.requestId || !message.method) {
+    if (
+      message.kind !== "call" ||
+      typeof message.requestId !== "string" ||
+      !message.requestId ||
+      typeof message.method !== "string" ||
+      !message.method
+    ) {
       return;
     }
 
     try {
-      const handler = handlers[message.method];
-      if (!handler) {
+      const handler = Object.prototype.hasOwnProperty.call(handlers, message.method)
+        ? handlers[message.method]
+        : undefined;
+      if (typeof handler !== "function") {
         throw apiError("unknown_method", `Unsupported MCP bridge method: ${message.method}`);
       }
+      if (message.params != null && (typeof message.params !== "object" || Array.isArray(message.params)))
+        throw apiError("invalid_parameters", "RPC params must be an object.");
       const result = await handler((message.params ?? {}) as Record<string, unknown>);
       send({
         kind: "result",

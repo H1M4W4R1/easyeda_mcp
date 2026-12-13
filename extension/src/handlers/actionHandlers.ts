@@ -1,6 +1,7 @@
 import type { DrcRules } from "../drcRules.js";
 import { apiError, ensureApi, optionalCall, pickString } from "../helpers.js";
-import { extractDocumentIdentity } from "../identity.js";
+import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.js";
+import { readMutationBefore } from "../mutation/readMutationBefore.js";
 import { extensionMutations } from "../mutation/mutationManager.js";
 import { executeBoardOutlineMutation } from "../mutation/pcbOutlineMutations.js";
 import { executePcbComponentMutation } from "../mutation/pcbComponentMutations.js";
@@ -35,7 +36,9 @@ export function createActionHandlers(
       const currentTarget = extractDocumentIdentity(documentInfo);
       const record = mutations.get(params.params.mutationId);
 
-      let executeFn: () => Promise<boolean | void> = async () => true;
+      let executeFn: () => Promise<boolean | void> = async () => {
+        throw apiError("unsupported_action", `Unsupported mutation domain: ${record.domain}`);
+      };
       let readbackFn: () => Promise<unknown> = async () => record.before;
 
       if (record.domain === "schematic") {
@@ -120,10 +123,15 @@ export function createActionHandlers(
         mutationId: params.params.mutationId,
         confirmation: String(params.confirmation ?? ""),
         currentTarget,
-        currentBefore: record.before,
+        currentBefore: async () => {
+          const before = await readMutationBefore(record, api);
+          const target = extractDocumentIdentity(await eda.dmt_SelectControl.getCurrentDocumentInfo());
+          assertDocumentTargetMatch(record.target, target, { requireTabMatch: true, requirePageMatch: true });
+          return before;
+        },
         execute: executeFn,
         readback: readbackFn,
-        readbackTarget: currentTarget
+        readbackTarget: async () => extractDocumentIdentity(await eda.dmt_SelectControl.getCurrentDocumentInfo())
       });
     }
 
@@ -131,23 +139,27 @@ export function createActionHandlers(
     const documentUuid = pickString(documentInfo, ["uuid", "documentUuid", "id"]);
 
     if (action === "save") {
-      if (eda.pcb_Document?.save) {
-        await eda.pcb_Document.save(documentUuid);
-        return { action, saved: true, documentUuid, target: extractDocumentIdentity(documentInfo) };
-      }
-      if (eda.sch_Document?.save) {
-        await eda.sch_Document.save(documentUuid);
-        return { action, saved: true, documentUuid, target: extractDocumentIdentity(documentInfo) };
-      }
+      const target = extractDocumentIdentity(documentInfo);
+      const documentApi =
+        target.documentType === "pcb" || target.documentType === "footprint"
+          ? "pcb_Document"
+          : target.documentType === "schematic" || target.documentType === "symbol"
+            ? "sch_Document"
+            : undefined;
+      if (!documentApi) throw apiError("wrong_document", "Open a supported document before saving.");
+      ensureApi(documentApi, "save", eda);
+      const saved = await eda[documentApi].save();
+      if (saved !== true) throw apiError("save_failed", "EasyEDA did not confirm that the document was saved.");
+      return { action, saved: true, documentUuid, target };
     }
 
     if (action === "importChanges") {
       ensureApi("pcb_Document", "importChanges", eda);
-      await eda.pcb_Document.importChanges(params.uuid ?? documentUuid);
+      await eda.pcb_Document.importChanges(params.params?.uuid ?? documentUuid);
       return {
         action,
         imported: true,
-        documentUuid: params.uuid ?? documentUuid,
+        documentUuid: params.params?.uuid ?? documentUuid,
         target: extractDocumentIdentity(documentInfo)
       };
     }
@@ -169,7 +181,7 @@ export function createActionHandlers(
         ensureApi("pcb_Document", "autoRouting", eda);
       }
       const routeFn = eda.pcb_Document.autoRouting ?? eda.pcb_Document.autoRoute;
-      await routeFn(params.params ?? {});
+      await routeFn.call(eda.pcb_Document, params.params ?? {});
       const routingStatus = await fetchRoutingSummary(api);
       return {
         action: "autoroute",
@@ -197,7 +209,7 @@ export function createActionHandlers(
       if (!layoutFn) {
         ensureApi("pcb_Document", "autoLayout", eda);
       }
-      await layoutFn(params.params ?? {});
+      await layoutFn.call(eda.pcb_Document, params.params ?? {});
       const layoutStatus = await fetchLayoutSummary(api);
       return {
         action: "autolayout",
@@ -213,7 +225,7 @@ export function createActionHandlers(
       if (!unrouteFn) {
         ensureApi("pcb_Document", "unRoute", eda);
       }
-      await unrouteFn(params.params ?? {});
+      await unrouteFn.call(eda.pcb_Document, params.params ?? {});
       const routingStatus = await fetchRoutingSummary(api);
       return {
         action: "unroute",

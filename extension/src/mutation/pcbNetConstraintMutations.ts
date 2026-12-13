@@ -1,3 +1,4 @@
+import { verifyProperties } from "./writeVerification.js";
 import { milToMm, optionalMilToMm, optionalMmToMil, lengthPropertiesToMil } from "../pcbUnits.js";
 import {
   apiError,
@@ -1006,7 +1007,7 @@ export async function executePcbNetConstraintMutation(
       const { classes } = await fetchPcbNetClasses(eda, { name: op.name });
       const created = classes.find((c) => c.name === op.name);
       if (!created) {
-        throw apiError("readback_failed", `Created NetClass '${op.name}' could not be verified on readback.`);
+        throw apiError("write_readback_unknown", `Created NetClass '${op.name}' could not be verified on readback.`);
       }
 
       return {
@@ -1034,9 +1035,10 @@ export async function executePcbNetConstraintMutation(
       const { classes } = await fetchPcbNetClasses(eda, { name: op.name });
       const modified = classes.find((c) => c.name === op.name);
       if (!modified) {
-        throw apiError("readback_failed", `Modified NetClass '${op.name}' could not be verified on readback.`);
+        throw apiError("write_readback_unknown", `Modified NetClass '${op.name}' could not be verified on readback.`);
       }
 
+      verifyProperties(modified, op.properties);
       return {
         executed: true,
         readback: {
@@ -1058,7 +1060,7 @@ export async function executePcbNetConstraintMutation(
       const { classes } = await fetchPcbNetClasses(eda, { name: op.name });
       const stillExists = classes.some((c) => c.name === op.name);
       if (stillExists) {
-        throw apiError("readback_failed", `NetClass '${op.name}' was not deleted successfully.`);
+        throw apiError("write_readback_unknown", `NetClass '${op.name}' was not deleted successfully.`);
       }
 
       return {
@@ -1093,7 +1095,10 @@ export async function executePcbNetConstraintMutation(
       const { pairs } = await fetchPcbDifferentialPairs(eda, { name: op.name });
       const created = pairs.find((p) => p.name === op.name);
       if (!created) {
-        throw apiError("readback_failed", `Created differential pair '${op.name}' could not be verified on readback.`);
+        throw apiError(
+          "write_readback_unknown",
+          `Created differential pair '${op.name}' could not be verified on readback.`
+        );
       }
 
       return {
@@ -1121,9 +1126,13 @@ export async function executePcbNetConstraintMutation(
       const { pairs } = await fetchPcbDifferentialPairs(eda, { name: op.name });
       const modified = pairs.find((p) => p.name === op.name);
       if (!modified) {
-        throw apiError("readback_failed", `Modified differential pair '${op.name}' could not be verified on readback.`);
+        throw apiError(
+          "write_readback_unknown",
+          `Modified differential pair '${op.name}' could not be verified on readback.`
+        );
       }
 
+      verifyProperties(modified, op.properties);
       return {
         executed: true,
         readback: {
@@ -1144,7 +1153,7 @@ export async function executePcbNetConstraintMutation(
       const { pairs } = await fetchPcbDifferentialPairs(eda, { name: op.name });
       const stillExists = pairs.some((p) => p.name === op.name && p.source === "native_api");
       if (stillExists) {
-        throw apiError("readback_failed", `Differential pair '${op.name}' was not deleted successfully.`);
+        throw apiError("write_readback_unknown", `Differential pair '${op.name}' was not deleted successfully.`);
       }
 
       return {
@@ -1177,7 +1186,10 @@ export async function executePcbNetConstraintMutation(
       const { groups } = await fetchPcbLengthGroups(eda, { name: op.name });
       const created = groups.find((g) => g.name === op.name);
       if (!created) {
-        throw apiError("readback_failed", `Created length group '${op.name}' could not be verified on readback.`);
+        throw apiError(
+          "write_readback_unknown",
+          `Created length group '${op.name}' could not be verified on readback.`
+        );
       }
 
       return {
@@ -1201,9 +1213,13 @@ export async function executePcbNetConstraintMutation(
       const { groups } = await fetchPcbLengthGroups(eda, { name: op.name });
       const modified = groups.find((g) => g.name === op.name);
       if (!modified) {
-        throw apiError("readback_failed", `Modified length group '${op.name}' could not be verified on readback.`);
+        throw apiError(
+          "write_readback_unknown",
+          `Modified length group '${op.name}' could not be verified on readback.`
+        );
       }
 
+      verifyProperties(modified, op.properties);
       return {
         executed: true,
         readback: {
@@ -1224,7 +1240,7 @@ export async function executePcbNetConstraintMutation(
       const { groups } = await fetchPcbLengthGroups(eda, { name: op.name });
       const stillExists = groups.some((g) => g.name === op.name);
       if (stillExists) {
-        throw apiError("readback_failed", `Length group '${op.name}' was not deleted successfully.`);
+        throw apiError("write_readback_unknown", `Length group '${op.name}' was not deleted successfully.`);
       }
 
       return {

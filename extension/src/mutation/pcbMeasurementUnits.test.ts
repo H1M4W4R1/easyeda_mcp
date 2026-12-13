@@ -222,7 +222,8 @@ describe("PCB measurement units at API boundaries", () => {
     expect(parsed.lines[0]).toMatchObject({ endX: 25.4, endY: -25.4 });
     const lines: any[] = [];
     const create = vi.fn(async (...args) => {
-      lines.push(args);
+      const [net, layer, startX, startY, endX, endY, lineWidth] = args;
+      lines.push({ primitiveId: "line", net, layer, startX, startY, endX, endY, lineWidth });
       return "line";
     });
     await executePcbExternalImportMutation(
@@ -235,10 +236,11 @@ describe("PCB measurement units at API boundaries", () => {
   });
 
   it("imports layout mm as mil with the native component.modify signature", async () => {
-    const modify = vi.fn();
+    const component = { primitiveId: "r1", designator: "R1" };
+    const modify = vi.fn(async (_id, props) => Object.assign(component, props));
     const parsedData = parseEasyEdaLayoutJson({ placements: [{ designator: "R1", x: 25.4, y: -50.8, rotation: 90 }] });
     await executePcbExternalImportMutation(
-      () => ({ pcb_PrimitiveComponent: { getAll: async () => [{ primitiveId: "r1", designator: "R1" }], modify } }),
+      () => ({ pcb_PrimitiveComponent: { getAll: async () => [component], modify } }),
       { parsedData }
     );
     expect(modify).toHaveBeenCalledWith("r1", { x: 1000, y: -2000, rotation: 90, layer: 1 });

@@ -56,7 +56,7 @@ export async function saveApiFile(
   const ext = fallbackFileName.split(".").pop() ?? "dat";
   const format = explicitFormat ?? ext;
 
-  if (!normalizedFile) {
+  if (!(typeof Blob !== "undefined" && normalizedFile instanceof Blob)) {
     const validation = validateExportContent(format, file, fallbackFileName, destinationPath);
     return {
       saved: false,
