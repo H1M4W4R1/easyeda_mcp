@@ -174,7 +174,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_board_outline",
     title: "Inspect PCB Board Outline",
     description:
-      "Inspects the board outline boundary, bounding box (minX, minY, maxX, maxY, width, height), perimeter, estimated area, loop closure status, and segments on the active PCB.",
+      "Inspects the board outline boundary, bounding box (minX, minY, maxX, maxY, width, height), perimeter, estimated area, loop closure status, and segments on the active PCB. Coordinates, lengths and line widths are in mm; estimated area is in mm². Raw primitive payloads retain native mil units.",
     method: "getBoardOutline",
     inputSchema: {
       includeSegments: z.boolean().default(true).describe("Include individual segment coordinates and primitives."),

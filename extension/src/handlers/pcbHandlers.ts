@@ -632,6 +632,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
 
   async function getBoardOutline(params: Record<string, any> = {}): Promise<Record<string, unknown>> {
     return (await getBoardOutlineSummary(api, {
+      units: "mm",
       expectedTarget: params.target,
       includeSegments: params.includeSegments,
       includeRaw: params.includeRaw

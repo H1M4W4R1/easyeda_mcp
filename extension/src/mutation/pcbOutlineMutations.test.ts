@@ -14,6 +14,92 @@ describe("PCB Board Outline Mutations & Inspection", () => {
     extensionMutations.invalidateAll();
   });
 
+  describe("millimetre API boundary", () => {
+    it.each([
+      ["set_rectangle", false],
+      ["set_rectangle", true],
+      ["set_polygon", false],
+      ["set_polygon", true]
+    ] as const)("converts %s to native mil (polyline: %s)", async (action, usePolyline) => {
+      const lines: any[] = [];
+      let polyline: any;
+      const createLine = vi.fn(async (_net, layer, startX, startY, endX, endY, lineWidth) => {
+        lines.push({ primitiveId: `line-${lines.length}`, layer, startX, startY, endX, endY, lineWidth });
+      });
+      const createPolyline = vi.fn(async (_net, layer, polygon, lineWidth) => {
+        polyline = { primitiveId: "outline", layer, polygon, lineWidth };
+      });
+      const api = () => ({
+        dmt_SelectControl: { getCurrentDocumentInfo: async () => ({ uuid: "pcb-1", documentType: 3 }) },
+        pcb_PrimitiveLine: { getAll: async () => lines, create: createLine },
+        ...(usePolyline
+          ? {
+              pcb_MathPolygon: { createPolygon: (source: unknown[]) => ({ getSource: () => source }) },
+              pcb_PrimitivePolyline: { getAll: async () => (polyline ? [polyline] : []), create: createPolyline }
+            }
+          : {})
+      });
+      const result = await executeBoardOutlineMutation(api, {
+        action,
+        x: -10,
+        y: 5,
+        width: 50,
+        height: 50,
+        lineWidth: 0.2,
+        points: [
+          { x: -10, y: 5 },
+          { x: 40, y: 5 },
+          { x: 40, y: 55 },
+          { x: -10, y: 55 }
+        ]
+      });
+      // Assert native API values independently of our readback conversion.
+      if (usePolyline) {
+        const source = polyline.polygon.getSource();
+        expect(source[0]).toBeCloseTo(-393.7007874);
+        expect(source[3]).toBeCloseTo(1574.8031496);
+        expect(polyline.lineWidth).toBeCloseTo(7.87401575);
+      } else {
+        expect(lines[0].startX).toBeCloseTo(-393.7007874);
+        expect(lines[0].endX - lines[0].startX).toBeCloseTo(1968.503937);
+        expect(lines[0].lineWidth).toBeCloseTo(7.87401575);
+      }
+      expect(result.readback).toMatchObject({
+        units: "mm",
+        bounds: { minX: -10, minY: 5, width: 50, height: 50 },
+        perimeter: 200
+      });
+      const summary = await getBoardOutlineSummary(api, { units: "mm" });
+      expect(summary.estimatedArea).toBe(2500);
+      expect(summary.segments[0].lineWidth).toBeCloseTo(0.2);
+      const nativeSummary = await getBoardOutlineSummary(api);
+      expect(nativeSummary.units).toBe("mil");
+      expect(nativeSummary.bounds.width).toBeCloseTo(1968.503937, 3);
+      const prepared = await prepareBoardOutlineMutation(api, { action: "set_rectangle", width: 50, height: 50 });
+      expect(prepared.preview).toMatchObject({
+        before: { bounds: { width: 50, height: 50 } },
+        requestedAfter: { bounds: { width: 50, height: 50 } }
+      });
+    });
+
+    it("converts partial segment edits and line width to mil, preserving untouched coordinates", async () => {
+      const line = { primitiveId: "line", layer: 11, startX: 100, startY: 200, endX: 300, endY: 400, lineWidth: 5 };
+      const modify = vi.fn(async (_id, updates) => Object.assign(line, updates));
+      const result = await executeBoardOutlineMutation(
+        () => ({
+          dmt_SelectControl: { getCurrentDocumentInfo: async () => ({ uuid: "pcb-1", documentType: 3 }) },
+          pcb_PrimitiveLine: { getAll: async () => [line], modify }
+        }),
+        { action: "modify_segment", primitiveId: "line", updates: { endX: 50, endY: -25.4, lineWidth: 0.2 } }
+      );
+      expect(modify.mock.calls[0][1].endX).toBeCloseTo(1968.503937);
+      expect(modify.mock.calls[0][1].endY).toBeCloseTo(-1000);
+      expect(modify.mock.calls[0][1].lineWidth).toBeCloseTo(7.87401575);
+      expect(line.startX).toBe(100);
+      expect(result.readback).toMatchObject({ units: "mm", updatedSegment: { endX: 50, endY: -25.4 } });
+    });
+  });
+
   describe("resolveBoardOutlineLayer", () => {
     it("does not select Bottom Assembly Layer 10 before Board Outline Layer 11", async () => {
       const layer = await resolveBoardOutlineLayer({
@@ -67,7 +153,7 @@ describe("PCB Board Outline Mutations & Inspection", () => {
         width: 100,
         height: 50
       });
-      expect(create).toHaveBeenCalledWith("", 11, expect.anything(), 0.2, false);
+      expect(create).toHaveBeenCalledWith("", 11, expect.anything(), 0.2 / 0.0254, false);
       expect(result.readback).toMatchObject({ segmentCount: 4, isClosed: true, verified: true });
       await executeBoardOutlineMutation(() => api, { action: "clear" });
       expect(remove).toHaveBeenCalledWith(["outline-1"]);
@@ -274,7 +360,7 @@ describe("PCB Board Outline Mutations & Inspection", () => {
 
       expect(prepared.confirmation).toBe(`CONFIRM pcb:modifyBoardOutline ${prepared.mutationId}`);
       expect(prepared.preview).toMatchObject({
-        before: { primitiveId: "l1", endX: 50 },
+        before: { primitiveId: "l1", endX: 1.27 },
         requestedAfter: { primitiveId: "l1", endX: 60 },
         changedKeys: ["endX"]
       });

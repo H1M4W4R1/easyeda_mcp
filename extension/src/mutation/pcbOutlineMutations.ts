@@ -3,6 +3,10 @@ import { assertDocumentTargetMatch, extractDocumentIdentity } from "../identity.
 import { extensionMutations } from "./mutationManager.js";
 import type { EasyEdaApi } from "../types.js";
 
+// EasyEDA PCB primitive APIs use mil; the board-outline MCP interface uses mm.
+const MM_PER_MIL = 0.0254;
+const mmToMil = (value: number): number => value / MM_PER_MIL;
+
 export type BoardOutlineSegment = {
   primitiveId: string;
   type: "line" | "arc" | "polyline" | "region";
@@ -26,6 +30,7 @@ export type BoardOutlineBounds = {
 };
 
 export type BoardOutlineSummary = {
+  units: "mm" | "mil";
   target: Record<string, unknown>;
   layer: { id: number | string; name: string };
   exists: boolean;
@@ -84,10 +89,9 @@ export async function resolveBoardOutlineLayer(eda: EasyEdaApi): Promise<{ id: n
   return { id: 11, name: "BoardOutline" };
 }
 
-function checkSegmentsClosed(segments: BoardOutlineSegment[]): boolean {
+function checkSegmentsClosed(segments: BoardOutlineSegment[], tolerance: number): boolean {
   if (segments.length < 3) return false;
 
-  const tolerance = 0.5; // 0.5 mm tolerance
   const pointsMatch = (x1: number, y1: number, x2: number, y2: number) =>
     Math.abs(x1 - x2) <= tolerance && Math.abs(y1 - y2) <= tolerance;
 
@@ -128,6 +132,7 @@ export async function getBoardOutlineSummary(
     expectedTarget?: Record<string, unknown>;
     includeSegments?: boolean;
     includeRaw?: boolean;
+    units?: "mm" | "mil";
   } = {}
 ): Promise<BoardOutlineSummary> {
   const eda = api();
@@ -268,6 +273,18 @@ export async function getBoardOutlineSummary(
     }
   }
 
+  // Keep internal placement reports in native mil; convert public outline reads to mm.
+  const units = options.units ?? "mil";
+  if (units === "mm") {
+    for (const segment of segments) {
+      segment.startX *= MM_PER_MIL;
+      segment.startY *= MM_PER_MIL;
+      segment.endX *= MM_PER_MIL;
+      segment.endY *= MM_PER_MIL;
+      if (segment.lineWidth !== undefined) segment.lineWidth *= MM_PER_MIL;
+    }
+  }
+
   let minX = 0;
   let minY = 0;
   let maxX = 0;
@@ -290,9 +307,10 @@ export async function getBoardOutlineSummary(
   const width = segments.length > 0 ? Number((maxX - minX).toFixed(4)) : 0;
   const height = segments.length > 0 ? Number((maxY - minY).toFixed(4)) : 0;
   const estimatedArea = Number((width * height).toFixed(4));
-  const isClosed = checkSegmentsClosed(segments);
+  const isClosed = checkSegmentsClosed(segments, units === "mm" ? 0.5 * MM_PER_MIL : 0.5);
 
   return {
+    units,
     target: currentTarget as Record<string, unknown>,
     layer: outlineLayer,
     exists: segments.length > 0,
@@ -334,7 +352,7 @@ export async function prepareBoardOutlineMutation(
 
   const action = String(params.action ?? "set_rectangle").toLowerCase();
   const outlineLayer = await resolveBoardOutlineLayer(eda);
-  const beforeSummary = await getBoardOutlineSummary(api);
+  const beforeSummary = await getBoardOutlineSummary(api, { units: "mm" });
 
   if (action === "set_rectangle" || action === "create") {
     const x = isNumber(params.x) ? Number(params.x) : 0;
@@ -648,7 +666,7 @@ export async function executeBoardOutlineMutation(
     const existing = await getBoardOutlineSummary(api);
     await clearSegments(existing.segments);
 
-    const readback = await getBoardOutlineSummary(api);
+    const readback = await getBoardOutlineSummary(api, { units: "mm" });
     if (readback.segmentCount > 0) {
       throw apiError("readback_verification_failed", "Board outline segments still present after clear.");
     }
@@ -656,6 +674,7 @@ export async function executeBoardOutlineMutation(
     return {
       executed: true,
       readback: {
+        units: "mm",
         cleared: true,
         segmentCount: 0,
         verified: true
@@ -688,9 +707,11 @@ export async function executeBoardOutlineMutation(
       points = op.points;
     }
 
+    points = points.map((point) => ({ x: mmToMil(point.x), y: mmToMil(point.y) }));
+
     // 3. Create lines connecting consecutive vertices
     const layerId = op.layerId ?? outlineLayer.id;
-    const lineWidth = op.lineWidth ?? 0.2;
+    const lineWidth = mmToMil(op.lineWidth ?? 0.2);
 
     if (usePolyline) {
       const polygon = eda.pcb_MathPolygon.createPolygon([
@@ -715,7 +736,7 @@ export async function executeBoardOutlineMutation(
     }
 
     // 5. Readback verification
-    const readback = await getBoardOutlineSummary(api);
+    const readback = await getBoardOutlineSummary(api, { units: "mm" });
     if (readback.segmentCount !== points.length) {
       throw apiError(
         "readback_verification_failed",
@@ -737,6 +758,7 @@ export async function executeBoardOutlineMutation(
     return {
       executed: true,
       readback: {
+        units: "mm",
         bounds: readback.bounds,
         segmentCount: readback.segmentCount,
         isClosed: readback.isClosed,
@@ -751,9 +773,12 @@ export async function executeBoardOutlineMutation(
       throw apiError("unsupported_api", "EasyEDA Pro API method pcb_PrimitiveLine.modify is unavailable.");
     }
 
-    await eda.pcb_PrimitiveLine.modify(op.primitiveId, op.updates);
+    const updates = Object.fromEntries(
+      Object.entries(op.updates as Record<string, number>).map(([key, value]) => [key, mmToMil(value)])
+    );
+    await eda.pcb_PrimitiveLine.modify(op.primitiveId, updates);
 
-    const readback = await getBoardOutlineSummary(api);
+    const readback = await getBoardOutlineSummary(api, { units: "mm" });
     const updated = readback.segments.find((s) => s.primitiveId === op.primitiveId);
     if (!updated) {
       throw apiError("readback_verification_failed", `Modified segment "${op.primitiveId}" not found in readback.`);
@@ -762,6 +787,7 @@ export async function executeBoardOutlineMutation(
     return {
       executed: true,
       readback: {
+        units: "mm",
         primitiveId: op.primitiveId,
         updatedSegment: updated,
         verified: true
