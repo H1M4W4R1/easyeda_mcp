@@ -862,6 +862,8 @@ Lists and inspects keepout areas on the active PCB layout with layer, restrictio
 
 **Scope:** PCB Mutation RPC (`readOnlyHint: false`, `destructiveHint: true`, default timeout: `30000` ms)
 
+Use `{"entity":"copperZone","action":"rebuild"}` to repour all eligible zones after confirmation. Add `zoneId` to target one pour. EasyEDA Pro 4.1.128 uses `rebuildAllCopperRegions()` including internal power planes, or `rebuildCopperRegion()` on a single pour. On other versions the fallback [rebuildCopperRegions](https://prodocs.easyeda.com/en/api/reference/pro-api.pcb_primitivepour.rebuildcopperregions.html) excludes internal power planes from a full rebuild. An empty result means no fills were generated.
+
 Stages creating, modifying, deleting, or recalculating/rebuilding copper zones and keepouts on the active PCB layout with safety preview, before-state snapshot, and exact confirmation phrase. Does not modify the PCB until confirmed.
 
 Supports:

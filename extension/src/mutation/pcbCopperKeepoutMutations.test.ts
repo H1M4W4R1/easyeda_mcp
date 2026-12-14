@@ -277,6 +277,43 @@ describe("pcbCopperKeepoutMutations", () => {
       expect(api.pcb_PrimitiveCopperArea.create).toHaveBeenCalled();
     });
 
+    it("uses EasyEDA 4.1.128 rebuildAllCopperRegions for a full rebuild", async () => {
+      const rebuildAllCopperRegions = vi.fn(async () => [{}, {}, {}]);
+      const api = { ...createMockApi(), pcb_PrimitivePour: { rebuildAllCopperRegions } };
+      const res = await executePcbCopperKeepoutMutation(() => api as any, { entity: "copperZone", action: "rebuild" });
+      expect(rebuildAllCopperRegions).toHaveBeenCalledWith();
+      expect(res.readback.filledZoneCount).toBe(3);
+      expect(api.pcb_Document.rebuildAllCopperArea).not.toHaveBeenCalled();
+    });
+
+    it("rebuilds only the requested pour on EasyEDA 4.1.128", async () => {
+      const rebuildCopperRegion = vi.fn(async () => ({}));
+      const get = vi.fn(async () => ({ rebuildCopperRegion }));
+      const rebuildAllCopperRegions = vi.fn();
+      const api = { pcb_PrimitivePour: { get, rebuildAllCopperRegions } };
+      const op = { entity: "copperZone", action: "rebuild", zoneId: "pour1" } as const;
+      const res = await executePcbCopperKeepoutMutation(() => api as any, op);
+      expect(get).toHaveBeenCalledWith("pour1");
+      expect(rebuildCopperRegion).toHaveBeenCalledOnce();
+      expect(res.readback.filledZoneCount).toBe(1);
+      get.mockResolvedValueOnce(undefined as any);
+      await expect(executePcbCopperKeepoutMutation(() => api as any, op)).rejects.toThrow(/not found/);
+      expect(rebuildAllCopperRegions).not.toHaveBeenCalled();
+    });
+
+    it.each([undefined, "pour1"])("uses native copper rebuild for %s", async (zoneId) => {
+      const rebuildCopperRegions = vi.fn(async () => []);
+      const api = { ...createMockApi(), pcb_PrimitivePour: { rebuildCopperRegions } };
+      const res = await executePcbCopperKeepoutMutation(() => api as any, {
+        entity: "copperZone",
+        action: "rebuild",
+        zoneId
+      });
+      expect(rebuildCopperRegions.mock.calls).toEqual(zoneId ? [[[zoneId]]] : [[]]);
+      expect(api.pcb_Document.rebuildAllCopperArea).not.toHaveBeenCalled();
+      expect(res.readback.filledZoneCount).toBe(0);
+    });
+
     it("executes copper rebuild across PCB", async () => {
       const api = createMockApi();
 

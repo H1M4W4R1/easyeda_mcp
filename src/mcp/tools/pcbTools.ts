@@ -551,7 +551,11 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
         action: z
           .enum(["create", "modify", "delete", "rebuild"])
           .describe("Action: 'create', 'modify', 'delete', or 'rebuild' (rebuild applies to copperZone)."),
-        zoneId: z.string().min(1).optional().describe("Primitive ID of copper zone to modify, delete, or rebuild."),
+        zoneId: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Copper pour ID to modify, delete, or rebuild. Omit for rebuild to repour all eligible zones."),
         keepoutId: z.string().min(1).optional().describe("Primitive ID of keepout to modify or delete."),
         net: z.string().min(1).optional().describe("Net name for copper zone creation (e.g. 'GND', 'VCC')."),
         layer: z.union([z.string(), z.number()]).optional().describe("Placement layer (default: 1 / TopLayer)."),

@@ -174,6 +174,9 @@ export function detectMethodCapabilities(api: () => EasyEdaApi): Record<string, 
     ),
     "pcb_Document.exportSvg": Boolean((eda.pcb_Document as any)?.exportSvg),
     "pcb_Document.exportPng": Boolean((eda.pcb_Document as any)?.exportPng),
+    "pcb_PrimitivePour.rebuildAllCopperRegions":
+      typeof (eda as any).pcb_PrimitivePour?.rebuildAllCopperRegions === "function",
+    "pcb_PrimitivePour.rebuildCopperRegions": Boolean((eda as any).pcb_PrimitivePour?.rebuildCopperRegions),
     "pcb_Document.rebuildCopper": Boolean(
       (eda.pcb_Document as any)?.rebuildAllCopperArea || (eda.pcb_Document as any)?.rebuildCopperArea
     ),
