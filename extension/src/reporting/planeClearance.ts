@@ -1,3 +1,4 @@
+import { rebuildPcbCopper } from "../mutation/pcbCopperKeepoutMutations.js";
 import C from "clipper-lib";
 import type { EasyEdaApi } from "../types.js";
 import { normalizePcbTrack } from "../mutation/pcbTrackViaMutations.js";
@@ -181,6 +182,9 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
     order.includes(a) && order.includes(b) && Math.abs(order.indexOf(a) - order.indexOf(b)) === 1;
   if (trackLayer && referenceLayer && !adjacent(trackLayer, referenceLayer))
     throw new Error("Reference must be adjacent to track layer");
+  const selected = selectedOnly ? new Set(await api.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId()) : null;
+  const copperRebuilt = params.rebuildCopper !== false;
+  if (copperRebuilt) await rebuildPcbCopper(api);
   const ids = referenceNet
     ? new Set(
         (await api.pcb_PrimitivePour.getAll(referenceNet, referenceLayer)).map((p: any) => p.getState_PrimitiveId())
@@ -215,7 +219,6 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
       }))
     );
   }
-  const selected = selectedOnly ? new Set(await api.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId()) : null;
   const indexes = new Map<number, ReturnType<typeof indexEdges>>();
   const withoutReference: string[] = [];
   const all: number[] = [],
@@ -273,6 +276,7 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
   }
   return {
     unit: "mil",
+    copperRebuilt,
     referenceLayer,
     referenceNet,
     stepMil,

@@ -27,6 +27,7 @@ export function hasExplicitMutationConfirmation(confirmation: string): boolean {
 }
 
 export type ReadToolConfig = {
+  readOnlyHint?: boolean;
   name: string;
   title: string;
   description: string;
@@ -43,7 +44,7 @@ export function registerReadTool(server: McpServer, bridge: EditorClient, config
       description: config.description,
       inputSchema: config.inputSchema,
       annotations: {
-        readOnlyHint: true,
+        readOnlyHint: config.readOnlyHint ?? true,
         destructiveHint: false,
         idempotentHint: false,
         openWorldHint: false

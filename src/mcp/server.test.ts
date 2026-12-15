@@ -45,7 +45,7 @@ describe("EasyEDA MCP server", () => {
     await client.callTool({ name: "easyeda_get_pcb_plane_clearance", arguments: { net: "CLK", threeH: {} } });
     expect(calls[1]).toEqual({
       method: "getPcbPlaneClearance",
-      params: { net: "CLK", stepMil: 1, selectedOnly: false, threeH: { relativeTolerance: 0.05 } },
+      params: { net: "CLK", rebuildCopper: true, stepMil: 1, selectedOnly: false, threeH: { relativeTolerance: 0.05 } },
       timeoutMs: 60000
     });
   });

@@ -823,48 +823,7 @@ export async function executePcbCopperKeepoutMutation(
     }
 
     if (op.action === "rebuild") {
-      const pour = eda.pcb_PrimitivePour;
-      let result: unknown;
-      if (!op.zoneId && typeof pour?.rebuildAllCopperRegions === "function") {
-        result = await pour.rebuildAllCopperRegions();
-      } else if (
-        op.zoneId &&
-        !pour?.rebuildCopperRegions &&
-        typeof pour?.get === "function" &&
-        !eda.pcb_PrimitiveCopperArea?.rebuild &&
-        !eda.pcb_Document?.rebuildCopperArea
-      ) {
-        const zone = await pour.get(op.zoneId);
-        if (!zone) {
-          throw apiError("not_found", `Copper zone '${op.zoneId}' not found on active PCB.`);
-        }
-        if (typeof zone.rebuildCopperRegion !== "function") {
-          throw apiError("api_unavailable", "This copper zone does not support rebuildCopperRegion().");
-        }
-        const fill = await zone.rebuildCopperRegion();
-        if (!fill) {
-          throw apiError("write_readback_unknown", "EasyEDA returned no fill for the requested copper zone.");
-        }
-        result = [fill];
-      } else if (pour?.rebuildCopperRegions) {
-        result = op.zoneId ? await pour.rebuildCopperRegions([op.zoneId]) : await pour.rebuildCopperRegions();
-      } else if (op.zoneId && eda.pcb_PrimitiveCopperArea?.rebuild) {
-        result = await eda.pcb_PrimitiveCopperArea.rebuild(op.zoneId);
-      } else if (!op.zoneId && eda.pcb_Document?.rebuildAllCopperArea) {
-        result = await eda.pcb_Document.rebuildAllCopperArea();
-      } else if (eda.pcb_Document?.rebuildCopperArea) {
-        result = await eda.pcb_Document.rebuildCopperArea(op.zoneId);
-      } else if (!op.zoneId && eda.pcb_PrimitiveCopperArea?.rebuildAll) {
-        result = await eda.pcb_PrimitiveCopperArea.rebuildAll();
-      } else if (!op.zoneId && eda.pcb_Document?.rebuildCopper) {
-        result = await eda.pcb_Document.rebuildCopper();
-      } else {
-        ensureApi("pcb_PrimitivePour", "rebuildCopperRegions", eda);
-      }
-      if (result === false) {
-        throw apiError("write_readback_unknown", "EasyEDA reported that copper rebuild failed.");
-      }
-
+      const result = await rebuildPcbCopper(eda, op.zoneId);
       const { total, zones } = await fetchPcbCopperZones(eda, { limit: 100 });
       return {
         executed: true,
@@ -998,4 +957,49 @@ function nativeAreaProperties(properties: {
     ...(rest.clearance !== undefined ? { clearance: optionalMmToMil(rest.clearance) } : {}),
     ...(points ? { path: pointsToMil(points) } : {})
   };
+}
+
+export async function rebuildPcbCopper(eda: EasyEdaApi, zoneId?: string) {
+  const pour = eda.pcb_PrimitivePour;
+  let result: unknown;
+  if (!zoneId && typeof pour?.rebuildAllCopperRegions === "function") {
+    result = await pour.rebuildAllCopperRegions();
+  } else if (
+    zoneId &&
+    !pour?.rebuildCopperRegions &&
+    typeof pour?.get === "function" &&
+    !eda.pcb_PrimitiveCopperArea?.rebuild &&
+    !eda.pcb_Document?.rebuildCopperArea
+  ) {
+    const zone = await pour.get(zoneId);
+    if (!zone) {
+      throw apiError("not_found", `Copper zone '${zoneId}' not found on active PCB.`);
+    }
+    if (typeof zone.rebuildCopperRegion !== "function") {
+      throw apiError("api_unavailable", "This copper zone does not support rebuildCopperRegion().");
+    }
+    const fill = await zone.rebuildCopperRegion();
+    if (!fill) {
+      throw apiError("write_readback_unknown", "EasyEDA returned no fill for the requested copper zone.");
+    }
+    result = [fill];
+  } else if (pour?.rebuildCopperRegions) {
+    result = zoneId ? await pour.rebuildCopperRegions([zoneId]) : await pour.rebuildCopperRegions();
+  } else if (zoneId && eda.pcb_PrimitiveCopperArea?.rebuild) {
+    result = await eda.pcb_PrimitiveCopperArea.rebuild(zoneId);
+  } else if (!zoneId && eda.pcb_Document?.rebuildAllCopperArea) {
+    result = await eda.pcb_Document.rebuildAllCopperArea();
+  } else if (eda.pcb_Document?.rebuildCopperArea) {
+    result = await eda.pcb_Document.rebuildCopperArea(zoneId);
+  } else if (!zoneId && eda.pcb_PrimitiveCopperArea?.rebuildAll) {
+    result = await eda.pcb_PrimitiveCopperArea.rebuildAll();
+  } else if (!zoneId && eda.pcb_Document?.rebuildCopper) {
+    result = await eda.pcb_Document.rebuildCopper();
+  } else {
+    ensureApi("pcb_PrimitivePour", "rebuildCopperRegions", eda);
+  }
+  if (result === false) {
+    throw apiError("write_readback_unknown", "EasyEDA reported that copper rebuild failed.");
+  }
+  return result;
 }

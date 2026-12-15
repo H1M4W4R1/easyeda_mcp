@@ -10,8 +10,9 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_plane_clearance",
     title: "Measure track clearance to reference plane voids",
     description:
-      "Sample lines and arcs against adjacent poured copper layers including voids and antipads. Rebuild pours first. Returns pooled and per-track statistics in mil. Supply threeH: {} to list failing samples using stackup thickness.",
+      "Sample lines and arcs against adjacent poured copper layers including voids and antipads. Rebuilds all copper pours by default before measuring. Returns pooled and per-track statistics in mil. Supply threeH: {} to list failing samples using stackup thickness.",
     method: "getPcbPlaneClearance",
+    readOnlyHint: false,
     inputSchema: {
       referenceLayer: z
         .number()
@@ -29,6 +30,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
       selectedOnly: z.boolean().default(false),
       net: z.string().trim().min(1).optional(),
       trackIds: z.array(z.string().min(1)).min(1).optional(),
+      rebuildCopper: z.boolean().default(true).describe("Rebuild all pours on the active PCB before sampling."),
       stepMil: z.number().positive().default(1),
       threeH: z
         .object({

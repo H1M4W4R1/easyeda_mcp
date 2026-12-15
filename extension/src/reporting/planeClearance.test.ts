@@ -20,7 +20,10 @@ function board(lines = [line], fills = [fill(outer)]) {
     pcb_PrimitivePoured: {
       getAll: () => [{ getState_Layer: () => 2, getState_PourPrimitiveId: () => "p", getState_PourFills: () => fills }]
     },
-    pcb_PrimitivePour: { getAll: (net: string) => (net === "GND" ? [{ getState_PrimitiveId: () => "p" }] : []) },
+    pcb_PrimitivePour: {
+      rebuildAllCopperRegions: async () => [],
+      getAll: (net: string) => (net === "GND" ? [{ getState_PrimitiveId: () => "p" }] : [])
+    },
     pcb_MathPolygon: { discretize: (p: unknown) => p },
     pcb_PrimitiveLine: { getAll: () => lines },
     pcb_SelectControl: { getAllSelectedPrimitives_PrimitiveId: () => ["a"] }
@@ -28,6 +31,49 @@ function board(lines = [line], fills = [fill(outer)]) {
 }
 const run = (api: Record<string, unknown>, params = {}) => getPcbPlaneClearance(api, { referenceLayer: 2, ...params });
 describe("reference plane", () => {
+  it("captures selection and awaits one rebuild before fetching fresh fills", async () => {
+    const api = board();
+    const events: string[] = [];
+    const regions = api.pcb_PrimitivePoured.getAll();
+    api.pcb_SelectControl.getAllSelectedPrimitives_PrimitiveId = () => {
+      events.push("select");
+      return ["a"];
+    };
+    api.pcb_PrimitivePour.rebuildAllCopperRegions = async () => {
+      await Promise.resolve();
+      events.push("rebuilt");
+      return [];
+    };
+    api.pcb_PrimitivePoured.getAll = () => {
+      events.push("read");
+      return regions;
+    };
+    const result = await run(api, { selectedOnly: true });
+    expect(events).toEqual(["select", "rebuilt", "read"]);
+    expect(result.copperRebuilt).toBe(true);
+    expect(result.tracks).toHaveLength(1);
+  });
+  it("allows inspection without a rebuild API", async () => {
+    const api = { ...board(), pcb_PrimitivePour: {} };
+    expect((await run(api, { rebuildCopper: false })).copperRebuilt).toBe(false);
+    await expect(run(api)).rejects.toThrow();
+  });
+  it("does not read stale geometry after a failed rebuild", async () => {
+    const api = {
+      ...board(),
+      pcb_PrimitivePour: { rebuildAllCopperRegions: async () => false },
+      pcb_PrimitivePoured: {
+        getAll: () => {
+          throw new Error("stale read");
+        }
+      }
+    };
+    await expect(run(api)).rejects.toThrow(/rebuild failed/);
+  });
+  it("supports legacy document rebuilds", async () => {
+    const api = { ...board(), pcb_PrimitivePour: {}, pcb_Document: { rebuildAllCopperArea: async () => true } };
+    expect((await run(api)).copperRebuilt).toBe(true);
+  });
   it("uses physical neighbors and dielectric thickness for each side", async () => {
     const base = board([{ ...line, layer: 15 }, line]);
     const region = base.pcb_PrimitivePoured.getAll()[0];

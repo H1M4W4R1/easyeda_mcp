@@ -1,6 +1,6 @@
 # Tools Reference
 
-EasyEDA Pro MCP exposes **77 tools** across 9 categories. All inspection, tracing, navigation, and export tools are read-only (`readOnlyHint: true`).
+EasyEDA Pro MCP exposes **77 tools** across 9 categories. Except for automatic copper rebuilding in plane clearance analysis, inspection, tracing, navigation, and export tools are read-only (`readOnlyHint: true`).
 
 ## PCB measurement units
 
@@ -580,7 +580,7 @@ Executes the native EasyEDA Pro PCB Design Rule Check (DRC) against the active b
 
 ### `easyeda_get_pcb_plane_clearance`
 
-Rebuild copper in EasyEDA before calling this read-only tool. It uses the editor's final pour contours, including slots, keepouts, thermal gaps and antipads. Through and stitching drills are also subtracted. Blind and buried vias contribute only through their actual pour cutouts. Separate copper primitives outside the pour are not added back.
+By default this tool rebuilds all copper pours on the active PCB once and waits for completion before measuring. A rebuild error stops the analysis. Set `rebuildCopper: false` for a read-only measurement of existing fills, which may be stale. The result reports `copperRebuilt`. It uses the editor's final pour contours, including slots, keepouts, thermal gaps and antipads. Through and stitching drills are also subtracted. Blind and buried vias contribute only through their actual pour cutouts. Separate copper primitives outside the pour are not added back.
 
 Use `{}` for all PCB lines and arcs. Combine `selectedOnly: true`, `trackIds`, `net` and `trackLayer` to narrow the selection. Only immediately adjacent copper layers qualify. Each side of an internal track is reported separately when both have pours. Use `referenceLayer` to restrict the side. On mixed planes set `referenceNet` because otherwise all pours on the layer are merged. Net filtering needs a linked pour border, which some internal planes lack.
 
