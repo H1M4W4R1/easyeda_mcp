@@ -34,7 +34,12 @@ describe("EasyEDA MCP server", () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
-    expect((await client.listTools()).tools).toHaveLength(79);
+    const { tools } = await client.listTools();
+    expect(tools).toHaveLength(79);
+    expect(client.getInstructions()).toMatch(/easyeda_get_pcb_plane_clearance.*violatingIds.*trackIds.*threeH/);
+    expect(tools.find((tool) => tool.name === "easyeda_get_pcb_plane_clearance")?.description).toContain(
+      '{"trackIds":["<id>"],"threeH":{},"detail":"compact"}'
+    );
     const live = await client.callTool({ name: "easyeda_live_status", arguments: {} });
     expect(live.structuredContent).toEqual({ status, bridgeEndpoint: editor.endpoint });
     const doctor = await client.callTool({ name: "easyeda_doctor", arguments: {} });

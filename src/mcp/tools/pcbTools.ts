@@ -20,7 +20,7 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_plane_clearance",
     title: "Measure track clearance to reference plane voids",
     description:
-      "Sample lines and arcs against adjacent poured copper layers including voids and antipads. Rebuilds all copper pours by default before measuring. Returns pooled and per-track statistics in mil. Supply threeH: {} to list failing samples using stackup thickness.",
+      'Measure clearance to adjacent pour voids and antipads in mil. Rebuilds pours by default. For 3H, start with {"detail":"violatingIds"}. Inspect individual hits with {"trackIds":["<id>"],"threeH":{},"detail":"compact"}. Keep the same filters, sampling and 3H settings. Use full only for exact samples. An empty list covers measured pairs only. Check summary for missing references.',
     method: "getPcbPlaneClearance",
     compactText: true,
     readOnlyHint: false,
