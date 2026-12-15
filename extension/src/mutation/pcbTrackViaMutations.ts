@@ -168,19 +168,19 @@ function getProp(obj: any, getterName: string, propNames: string[]): any {
   return undefined;
 }
 
-export function normalizePcbTrack(raw: unknown, includeRaw = false): NormalizedPcbTrack | null {
+export function normalizePcbTrack(raw: unknown, includeRaw = false, strictGeometry = false): NormalizedPcbTrack | null {
   if (!raw || typeof raw !== "object") return null;
 
   const primitiveId = String(getProp(raw, "getState_PrimitiveId", ["primitiveId", "id", "uuid"]) ?? "");
   if (!primitiveId) return null;
 
   const net = stringOrUndefined(getProp(raw, "getState_Net", ["net", "netName"]));
-  const layer = getProp(raw, "getState_Layer", ["layer", "layerId"]) ?? 1;
+  const layer = getProp(raw, "getState_Layer", ["layer", "layerId"]) ?? (strictGeometry ? NaN : 1);
   const lineWidth = numeric(getProp(raw, "getState_LineWidth", ["lineWidth", "width"])) ?? 10;
-  const startX = numeric(getProp(raw, "getState_StartX", ["startX", "x1"])) ?? 0;
-  const startY = numeric(getProp(raw, "getState_StartY", ["startY", "y1"])) ?? 0;
-  const endX = numeric(getProp(raw, "getState_EndX", ["endX", "x2"])) ?? 0;
-  const endY = numeric(getProp(raw, "getState_EndY", ["endY", "y2"])) ?? 0;
+  const startX = numeric(getProp(raw, "getState_StartX", ["startX", "x1"])) ?? (strictGeometry ? NaN : 0);
+  const startY = numeric(getProp(raw, "getState_StartY", ["startY", "y1"])) ?? (strictGeometry ? NaN : 0);
+  const endX = numeric(getProp(raw, "getState_EndX", ["endX", "x2"])) ?? (strictGeometry ? NaN : 0);
+  const endY = numeric(getProp(raw, "getState_EndY", ["endY", "y2"])) ?? (strictGeometry ? NaN : 0);
   const locked = Boolean(getProp(raw, "getState_PrimitiveLock", ["locked", "primitiveLock"]));
 
   const dx = endX - startX;

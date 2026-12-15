@@ -7,6 +7,16 @@ import { DefaultTimeoutSchema, DocumentTargetSchema, registerReadTool } from "./
 
 export function registerPcbTools(server: McpServer, bridge: EditorClient): void {
   registerReadTool(server, bridge, {
+    name: "easyeda_get_pcb_track_crossings",
+    title: "Analyze PCB track crossings",
+    description:
+      "Find projected line and arc centerline crossings on adjacent copper layers, including endpoints and same-net pairs. Returns track IDs, nets, layers, position in mil and acute or right angle grouped by nearest 5 degrees (minimum 5). Excludes tangencies and overlaps.",
+    method: "getPcbTrackCrossings",
+    inputSchema: { timeoutMs: DefaultTimeoutSchema },
+    summary: "Analyzed adjacent-layer PCB track crossings."
+  });
+
+  registerReadTool(server, bridge, {
     name: "easyeda_get_pcb_plane_clearance",
     title: "Measure track clearance to reference plane voids",
     description:

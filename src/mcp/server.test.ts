@@ -32,7 +32,7 @@ describe("EasyEDA MCP server", () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
-    expect((await client.listTools()).tools).toHaveLength(78);
+    expect((await client.listTools()).tools).toHaveLength(79);
     const live = await client.callTool({ name: "easyeda_live_status", arguments: {} });
     expect(live.structuredContent).toEqual({ status, bridgeEndpoint: editor.endpoint });
     const doctor = await client.callTool({ name: "easyeda_doctor", arguments: {} });
@@ -48,6 +48,8 @@ describe("EasyEDA MCP server", () => {
       params: { net: "CLK", rebuildCopper: true, stepMil: 1, selectedOnly: false, threeH: { relativeTolerance: 0.05 } },
       timeoutMs: 60000
     });
+    await client.callTool({ name: "easyeda_get_pcb_track_crossings", arguments: {} });
+    expect(calls[2]).toMatchObject({ method: "getPcbTrackCrossings", params: {} });
   });
 
   it("lists EasyEDA tools and returns actionable disconnected status", async () => {

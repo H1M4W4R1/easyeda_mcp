@@ -18,6 +18,7 @@ describe("pcbTools", () => {
 
     const registeredToolNames = registerToolSpy.mock.calls.map((call) => call[0]);
     expect(registeredToolNames).toEqual([
+      "easyeda_get_pcb_track_crossings",
       "easyeda_get_pcb_plane_clearance",
       "easyeda_run_drc",
       "easyeda_get_pcb_layers",

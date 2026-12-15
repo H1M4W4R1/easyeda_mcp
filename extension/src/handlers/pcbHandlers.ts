@@ -1,3 +1,4 @@
+import { getPcbTrackCrossings } from "../reporting/trackCrossings.js";
 import { getPcbPlaneClearance } from "../reporting/planeClearance.js";
 import { summarizeRouting } from "../routingStatus.js";
 import { milToMm } from "../pcbUnits.js";
@@ -811,6 +812,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
   return {
     runDrc,
     getPcbLayers,
+    getPcbTrackCrossings: () => getPcbTrackCrossings(api()),
     getPcbPlaneClearance: (params) => getPcbPlaneClearance(api(), params),
     getRoutingStatus,
     listPcbComponents,
