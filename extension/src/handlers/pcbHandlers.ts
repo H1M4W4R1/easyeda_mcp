@@ -29,6 +29,8 @@ import { preparePcbExternalImportMutation } from "../mutation/pcbExternalImportM
 import { fetchPcbTracks, fetchPcbVias, preparePcbTrackViaMutation } from "../mutation/pcbTrackViaMutations.js";
 import {
   generatePcbAirwiresReport,
+  countPcbRatlineCrossings,
+  getComponentPads,
   generatePcbPlacementReport,
   generatePcbNetReport
 } from "../reporting/pcbBoardReports.js";
@@ -116,28 +118,6 @@ export function normalizePcbPad(pad: any, parentComp?: any, includeRaw = false):
     locked,
     ...(includeRaw ? { raw: sanitize(pad) } : {})
   };
-}
-
-async function getComponentPads(comp: any, api: () => EasyEdaApi): Promise<unknown[]> {
-  if (typeof comp.getAllPins === "function") {
-    try {
-      const pins = await comp.getAllPins();
-      if (Array.isArray(pins)) return pins;
-    } catch {
-      // fallback
-    }
-  }
-  const eda = api();
-  const compId = getProp(comp, "getState_PrimitiveId", ["primitiveId", "id", "uuid"]);
-  if (compId && eda.pcb_PrimitiveComponent?.getAllPinsByPrimitiveId) {
-    try {
-      const pins = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(compId);
-      if (Array.isArray(pins)) return pins;
-    } catch {
-      // fallback
-    }
-  }
-  return toArray(comp.pins ?? comp.pads ?? []);
 }
 
 export async function getPcbComponents(api: () => EasyEdaApi): Promise<unknown[]> {
@@ -844,6 +824,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
     getCopperZones,
     getKeepouts,
     prepareCopperKeepout: (params: Record<string, any>) => preparePcbCopperKeepoutMutation(api, params),
+    countPcbRatlineCrossings: (params: Record<string, any>) => countPcbRatlineCrossings(api, params),
     getPcbAirwires: (params: Record<string, any>) => generatePcbAirwiresReport(api, params),
     getPcbPlacementReport: (params: Record<string, any>) => generatePcbPlacementReport(api, params),
     getPcbNetReport: (params: Record<string, any>) => generatePcbNetReport(api, params),

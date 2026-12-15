@@ -645,6 +645,23 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
   );
 
   registerReadTool(server, bridge, {
+    name: "easyeda_count_pcb_ratline_crossings",
+    title: "Count PCB ratline crossings",
+    description:
+      "Compare component placements by counting pairs of ratlines (airwires) crossing strictly inside both segments. Includes all nets by default. For placement optimization, exclude ground and power nets that will use copper pours. Reports per-net counts and whether geometry was inferred.",
+    method: "countPcbRatlineCrossings",
+    inputSchema: {
+      excludeNets: z
+        .array(z.string().trim().min(1))
+        .default([])
+        .describe("Exact net names, case-insensitive, e.g. GND and +3V3 if served by pours."),
+      target: DocumentTargetSchema.optional(),
+      timeoutMs: DefaultTimeoutSchema.default(30_000)
+    },
+    summary: "Counted PCB ratline crossings."
+  });
+
+  registerReadTool(server, bridge, {
     name: "easyeda_get_pcb_airwires",
     title: "Get PCB airwires and ratsnest connections",
     description:

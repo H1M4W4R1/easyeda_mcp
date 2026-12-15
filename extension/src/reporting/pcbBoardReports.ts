@@ -240,10 +240,29 @@ function computeMST(
   return mstEdges;
 }
 
-export async function generatePcbAirwiresReport(
-  api: () => EasyEdaApi,
-  params: Record<string, any> = {}
-): Promise<AirwireReport> {
+export async function getComponentPads(comp: any, api: () => EasyEdaApi): Promise<unknown[]> {
+  if (typeof comp.getAllPins === "function") {
+    try {
+      const pins = await comp.getAllPins();
+      if (Array.isArray(pins)) return pins;
+    } catch {
+      // fallback
+    }
+  }
+  const eda = api();
+  const compId = getProp(comp, "getState_PrimitiveId", ["primitiveId", "id", "uuid"]);
+  if (compId && eda.pcb_PrimitiveComponent?.getAllPinsByPrimitiveId) {
+    try {
+      const pins = await eda.pcb_PrimitiveComponent.getAllPinsByPrimitiveId(compId);
+      if (Array.isArray(pins)) return pins;
+    } catch {
+      // fallback
+    }
+  }
+  return toArray(getProp(comp, "getState_Pins", ["pins", "pads"]) ?? []);
+}
+
+async function collectAirwires(api: () => EasyEdaApi, params: Record<string, any>, excluded = new Set<string>()) {
   const eda = api();
   const documentInfo = await optionalCall(() => eda.dmt_SelectControl?.getCurrentDocumentInfo?.());
   const currentTarget = extractDocumentIdentity(documentInfo, undefined, "native_api");
@@ -257,23 +276,22 @@ export async function generatePcbAirwiresReport(
   }
 
   const netFilter = params.net ? String(params.net).trim().toLowerCase() : undefined;
-  const limit = Math.max(1, Math.min(1000, Number(params.limit ?? 200)));
-  const padSnapTolerance = numeric(params.padSnapTolerance) ?? 0.1;
 
-  let airwires: Airwire[] = [];
+  const airwires: Airwire[] = [];
   let method: "native_ratsnest" | "inferred_topology" = "inferred_topology";
 
   // Check if native ratsnest primitive exists
   const ratsnestApi = (eda as any).pcb_PrimitiveRatsnest ?? (eda as any).pcb_PrimitiveAirwire;
   if (ratsnestApi && typeof ratsnestApi.getAll === "function") {
     try {
-      const rawRatsnest = toArray(await ratsnestApi.getAll());
-      if (rawRatsnest.length > 0) {
+      const raw = await ratsnestApi.getAll();
+      const rawRatsnest = toArray(raw);
+      if (Array.isArray(raw) || rawRatsnest.length > 0) {
         method = "native_ratsnest";
         for (let i = 0; i < rawRatsnest.length; i++) {
           const item = rawRatsnest[i];
           const net = String(getProp(item, ["getState_Net", "getState_NetName"], ["net", "netName"]) ?? "");
-          if (netFilter && net.toLowerCase() !== netFilter) continue;
+          if (excluded.has(net.toLowerCase()) || (netFilter && net.toLowerCase() !== netFilter)) continue;
 
           const startX =
             optionalMilToMm(numeric(getProp(item, ["getState_StartX", "getState_X1"], ["startX", "x1", "x"]))) ?? 0;
@@ -297,14 +315,13 @@ export async function generatePcbAirwiresReport(
         }
       }
     } catch {
-      // Fallback to inferred topology
+      airwires.length = 0;
+      method = "inferred_topology";
     }
   }
 
   // Fallback: Inferred topology via unrouted pads
-  if (airwires.length === 0) {
-    method = "inferred_topology";
-
+  if (method === "inferred_topology") {
     // Gather pads from all components and standalone pads
     const padsByNet = new Map<string, AirwireEndpoint[]>();
 
@@ -312,15 +329,11 @@ export async function generatePcbAirwiresReport(
       const rawComponents = toArray(await eda.pcb_PrimitiveComponent.getAll());
       for (const comp of rawComponents) {
         const designator = String(getProp(comp, "getState_Designator", ["designator", "name"]) ?? "");
-        const pins = toArray(
-          typeof (comp as any).getState_Pins === "function"
-            ? (comp as any).getState_Pins()
-            : ((comp as any).pins ?? (comp as any).pads ?? [])
-        );
+        const pins = await getComponentPads(comp, api);
 
         for (const pin of pins) {
           const net = String(getProp(pin, ["getState_Net", "getState_NetName"], ["net", "netName"]) ?? "");
-          if (!net || (netFilter && net.toLowerCase() !== netFilter)) continue;
+          if (!net || excluded.has(net.toLowerCase()) || (netFilter && net.toLowerCase() !== netFilter)) continue;
 
           const px = optionalMilToMm(numeric(getProp(pin, "getState_X", ["x", "centerX"])));
           const py = optionalMilToMm(numeric(getProp(pin, "getState_Y", ["y", "centerY"])));
@@ -347,7 +360,7 @@ export async function generatePcbAirwiresReport(
       const rawStandalone = toArray(await eda.pcb_PrimitivePad.getAll());
       for (const pad of rawStandalone) {
         const net = String(getProp(pad, ["getState_Net", "getState_NetName"], ["net", "netName"]) ?? "");
-        if (!net || (netFilter && net.toLowerCase() !== netFilter)) continue;
+        if (!net || excluded.has(net.toLowerCase()) || (netFilter && net.toLowerCase() !== netFilter)) continue;
 
         const px = optionalMilToMm(numeric(getProp(pad, "getState_X", ["x", "centerX"])));
         const py = optionalMilToMm(numeric(getProp(pad, "getState_Y", ["y", "centerY"])));
@@ -402,6 +415,70 @@ export async function generatePcbAirwiresReport(
     }
   }
 
+  return { target: currentTarget, method, airwires };
+}
+
+function side(a: AirwireEndpoint, b: AirwireEndpoint, p: AirwireEndpoint) {
+  const u = (b.x - a.x) * (p.y - a.y);
+  const v = (b.y - a.y) * (p.x - a.x);
+  return Math.abs(u - v) <= 8 * Number.EPSILON * (Math.abs(u) + Math.abs(v)) ? 0 : Math.sign(u - v);
+}
+
+export async function countPcbRatlineCrossings(api: () => EasyEdaApi, params: Record<string, any> = {}) {
+  const excludeNets: string[] = params.excludeNets ?? [];
+  const excluded = new Set(excludeNets.map((name) => name.trim().toLowerCase()));
+  const { target, method, airwires } = await collectAirwires(api, { target: params.target }, excluded);
+  const segments = airwires
+    .map(({ from, to, net }) => ({
+      from,
+      to,
+      net,
+      left: Math.min(from.x, to.x),
+      right: Math.max(from.x, to.x),
+      bottom: Math.min(from.y, to.y),
+      top: Math.max(from.y, to.y)
+    }))
+    .sort((a, b) => a.left - b.left);
+  let totalCrossings = 0;
+  const counts = new Map<string, number>();
+  for (const [i, a] of segments.entries()) {
+    for (let j = i + 1; j < segments.length; j++) {
+      const b = segments[j];
+      if (b.left > a.right) break;
+      if (a.top < b.bottom || b.top < a.bottom) continue;
+      if (
+        side(a.from, a.to, b.from) * side(a.from, a.to, b.to) >= 0 ||
+        side(b.from, b.to, a.from) * side(b.from, b.to, a.to) >= 0
+      )
+        continue;
+      totalCrossings++;
+      counts.set(a.net, (counts.get(a.net) ?? 0) + 1);
+      if (a.net !== b.net) counts.set(b.net, (counts.get(b.net) ?? 0) + 1);
+    }
+  }
+  return {
+    target,
+    method,
+    excludeNets,
+    ratlineCount: segments.length,
+    totalCrossings,
+    crossingsByNet: Object.fromEntries([...counts].sort((a, b) => b[1] - a[1])),
+    ...(method === "inferred_topology"
+      ? {
+          warning:
+            "Estimated from pad minimum spanning trees and track counts. Partial routing and copper pours may differ from the editor ratsnest."
+        }
+      : {})
+  };
+}
+
+export async function generatePcbAirwiresReport(
+  api: () => EasyEdaApi,
+  params: Record<string, any> = {}
+): Promise<AirwireReport> {
+  const { target: currentTarget, method, airwires } = await collectAirwires(api, params);
+  const limit = Math.max(1, Math.min(1000, Number(params.limit ?? 200)));
+  const padSnapTolerance = numeric(params.padSnapTolerance) ?? 0.1;
   // Sort airwires by length descending (longest / hardest routes first)
   airwires.sort((a, b) => b.length - a.length);
 

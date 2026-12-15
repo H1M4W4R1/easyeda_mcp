@@ -36,6 +36,7 @@ describe("pcbTools", () => {
       "easyeda_get_copper_zones",
       "easyeda_get_keepouts",
       "easyeda_prepare_copper_keepout",
+      "easyeda_count_pcb_ratline_crossings",
       "easyeda_get_pcb_airwires",
       "easyeda_get_pcb_placement_report",
       "easyeda_get_pcb_net_report",
@@ -741,6 +742,43 @@ describe("pcbTools", () => {
     });
 
     await client.close();
+  });
+
+  describe("easyeda_count_pcb_ratline_crossings", () => {
+    const name = "easyeda_count_pcb_ratline_crossings";
+    const report = { method: "native_ratsnest", ratlineCount: 2, totalCrossings: 1, crossingsByNet: { A: 1, B: 1 } };
+    async function setup() {
+      const server = new McpServer({ name: "test", version: "1.0.0" });
+      const call = vi.fn(async () => report);
+      registerPcbTools(server, { endpoint: "ws://127.0.0.1:8765", getStatus: vi.fn(), call } as any);
+      const client = new Client({ name: "test-client", version: "1.0.0" });
+      const [a, b] = InMemoryTransport.createLinkedPair();
+      await Promise.all([server.connect(b), client.connect(a)]);
+      return { client, call };
+    }
+
+    it("includes all nets by default and returns the structured crossing report", async () => {
+      const { client, call } = await setup();
+      const result = await client.callTool({ name, arguments: {} });
+      expect(call).toHaveBeenCalledWith("countPcbRatlineCrossings", { excludeNets: [] }, 30000);
+      expect(result.structuredContent).toMatchObject({ result: report });
+    });
+
+    it("passes trimmed exclusions, target and custom timeout to the bridge", async () => {
+      const { client, call } = await setup();
+      const target = { documentId: "pcb-doc-123" };
+      await client.callTool({ name, arguments: { target, excludeNets: [" GND ", "+3V3"], timeoutMs: 15000 } });
+      expect(call).toHaveBeenCalledWith("countPcbRatlineCrossings", { target, excludeNets: ["GND", "+3V3"] }, 15000);
+    });
+
+    it.each([{ excludeNets: "GND" }, { excludeNets: ["GND", "  "] }, { excludeNets: [42] }])(
+      "rejects invalid exclusions %j before contacting EasyEDA",
+      async (args) => {
+        const { client, call } = await setup();
+        expect((await client.callTool({ name, arguments: args })).isError).toBe(true);
+        expect(call).not.toHaveBeenCalled();
+      }
+    );
   });
 
   it("invokes easyeda_get_pcb_airwires with net filter and returns airwire report", async () => {

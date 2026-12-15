@@ -1,7 +1,126 @@
 import { describe, expect, it, vi } from "vitest";
-import { generatePcbAirwiresReport, generatePcbNetReport, generatePcbPlacementReport } from "./pcbBoardReports.js";
+import {
+  countPcbRatlineCrossings,
+  generatePcbAirwiresReport,
+  generatePcbNetReport,
+  generatePcbPlacementReport
+} from "./pcbBoardReports.js";
 
 describe("pcbBoardReports", () => {
+  describe("ratline crossings", () => {
+    const horizontal = { net: "GND", x1: 0, y1: 5, x2: 10, y2: 5 };
+    const vertical = { net: "DATA", x1: 5, y1: 0, x2: 5, y2: 10 };
+    function count(lines: unknown[], params = {}) {
+      const api = createMockApi({ pcb_PrimitiveRatsnest: { getAll: async () => lines } });
+      return countPcbRatlineCrossings(() => api as any, params);
+    }
+
+    it("counts pairs at a common crossing and excludes only exact net names", async () => {
+      const lines = [horizontal, vertical, { net: "GNDA", x1: 0, y1: 0, x2: 10, y2: 10 }];
+      expect(await count(lines)).toMatchObject({ totalCrossings: 3, crossingsByNet: { GND: 2, DATA: 2, GNDA: 2 } });
+      expect(await count(lines, { excludeNets: ["gnd"] })).toMatchObject({
+        ratlineCount: 2,
+        totalCrossings: 1,
+        crossingsByNet: { DATA: 1, GNDA: 1 }
+      });
+    });
+    it("ignores touches, overlaps and zero-length segments", async () => {
+      expect(
+        (await count([horizontal, { ...horizontal, x1: 2 }, { ...vertical, y2: 5 }, { ...vertical, y1: 5, y2: 5 }]))
+          .totalCrossings
+      ).toBe(0);
+    });
+    it("uses the full ratsnest even beyond the report limit", async () => {
+      const lines = Array.from({ length: 1001 }, (_, i) => ({ ...vertical, x1: i, x2: i }));
+      expect((await count([...lines, { ...horizontal, x1: -1, x2: 1001 }])).totalCrossings).toBe(1001);
+    });
+    it("respects an empty native ratsnest", async () => {
+      expect(await count([])).toMatchObject({ method: "native_ratsnest", ratlineCount: 0, totalCrossings: 0 });
+    });
+    it.each([
+      ["shared endpoint", { ...vertical, x1: 10, y1: 5 }, 0],
+      ["just outside the endpoint", { ...vertical, x1: -0.00001, x2: -0.00001 }, 0],
+      ["just inside the endpoint", { ...vertical, x1: 0.00001, x2: 0.00001 }, 1],
+      ["parallel", { ...horizontal, y1: 6, y2: 6 }, 0],
+      ["nearly parallel", { ...horizontal, y1: 4.999999, y2: 5.000001 }, 1],
+      ["opposite direction overlap", { ...horizontal, x1: 10, x2: 0 }, 0],
+      ["intersection beyond the second segment", { ...vertical, y2: 4 }, 0]
+    ] as const)("handles %s in either input order", async (_, other, expected) => {
+      for (const lines of [
+        [horizontal, other],
+        [other, horizontal]
+      ]) {
+        expect((await count(lines)).totalCrossings).toBe(expected);
+      }
+    });
+
+    it("counts a same-net pair only once in the net breakdown", async () => {
+      const report = await count([
+        { net: "A", x1: 3.5, y1: 3.5, x2: -3.5, y2: -3.5 },
+        { net: "A", x1: -3.5, y1: 3.5, x2: 3.5, y2: -3.5 }
+      ]);
+      expect(report.totalCrossings).toBe(1);
+      expect(report.crossingsByNet).toEqual({ A: 1 });
+    });
+
+    it("handles duplicates, whitespace and unknown exclusions without switching to inference", async () => {
+      const lines = [vertical, horizontal];
+      const excludeNets = [" gnd ", "GND", "unused"];
+      expect(await count(lines, { excludeNets })).toMatchObject({ ratlineCount: 1, totalCrossings: 0 });
+      const empty = await count(lines, { excludeNets: [...excludeNets, "data"] });
+      expect(empty).toMatchObject({ method: "native_ratsnest", ratlineCount: 0, totalCrossings: 0 });
+      expect(empty.crossingsByNet).toEqual({});
+    });
+
+    it("rejects a stale document target before reading the ratsnest", async () => {
+      const getAll = vi.fn(async () => []);
+      const api = createMockApi({ pcb_PrimitiveRatsnest: { getAll } });
+      await expect(countPcbRatlineCrossings(() => api as any, { target: { documentId: "other" } })).rejects.toThrow();
+      expect(getAll).not.toHaveBeenCalled();
+    });
+
+    it("applies exclusions when native ratsnest access fails", async () => {
+      const api = createMockApi({
+        pcb_PrimitiveRatsnest: { getAll: vi.fn().mockRejectedValue(new Error("unsupported")) },
+        pcb_PrimitiveComponent: { getAll: async () => [] },
+        pcb_PrimitiveTrack: { getAll: async () => [] },
+        pcb_PrimitivePad: {
+          getAll: async () => [
+            { net: "GND", x: 0, y: 0 },
+            { net: "GND", x: 10, y: 10 },
+            { net: "A", x: 0, y: 10 },
+            { net: "A", x: 10, y: 0 }
+          ]
+        }
+      });
+      const read = () => api as any;
+      expect(await countPcbRatlineCrossings(read)).toMatchObject({
+        method: "inferred_topology",
+        warning: expect.any(String),
+        totalCrossings: 1
+      });
+      expect(await countPcbRatlineCrossings(read, { excludeNets: ["gnd"] })).toMatchObject({
+        ratlineCount: 1,
+        totalCrossings: 0
+      });
+    });
+
+    it("infers crossings from asynchronous component pins", async () => {
+      const pins = [horizontal, vertical].flatMap((l) => [
+        { net: l.net, x: l.x1, y: l.y1 },
+        { net: l.net, x: l.x2, y: l.y2 }
+      ]);
+      const api = createMockApi({
+        pcb_PrimitiveComponent: { getAll: async () => [{ getAllPins: async () => pins }] },
+        pcb_PrimitiveTrack: { getAll: async () => [] }
+      });
+      expect(await countPcbRatlineCrossings(() => api as any)).toMatchObject({
+        method: "inferred_topology",
+        totalCrossings: 1
+      });
+    });
+  });
+
   const pcbDocInfo = {
     uuid: "pcb-doc-1",
     documentType: 3,
