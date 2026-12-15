@@ -29,8 +29,52 @@ function board(lines = [line], fills = [fill(outer)]) {
     pcb_SelectControl: { getAllSelectedPrimitives_PrimitiveId: () => ["a"] }
   };
 }
-const run = (api: Record<string, unknown>, params = {}) => getPcbPlaneClearance(api, { referenceLayer: 2, ...params });
+const run = (api: Record<string, unknown>, params = {}) =>
+  getPcbPlaneClearance(api, { referenceLayer: 2, detail: "full", ...params });
 describe("reference plane", () => {
+  it("keeps pooled statistics and exact counts across detail levels", async () => {
+    const api = board(Array.from({ length: 100 }, (_, i) => ({ ...line, primitiveId: String(i) })));
+    const options = { threeH: { heightMil: 4 } };
+    const compact = await getPcbPlaneClearance(api, options);
+    const full = await run(api, options);
+    const summary = await run(api, { ...options, detail: "summary" });
+    expect(full.threeH?.rows).toHaveLength(500);
+    for (const result of [summary, compact]) {
+      expect(result.statistics).toEqual(full.statistics);
+      expect(result.trackPairs).toBe(100);
+      expect(result.threeH).toMatchObject({ failingSamples: 500, failingGroups: 100 });
+    }
+    expect(compact.tracks).toHaveLength(10);
+    expect(compact.threeH?.rows).toHaveLength(10);
+    expect(compact.threeH?.rows[0][9]).toBe(5);
+    expect(summary.tracks).toEqual([]);
+    expect(summary.threeH?.rows).toEqual([]);
+    expect(JSON.stringify(compact).length).toBeLessThan(JSON.stringify(full).length / 10);
+  });
+  it("splits disjoint failures and keeps the worst point including the last endpoint", async () => {
+    const api = board([{ ...line, endX: 19 }]);
+    const params = { threeH: { heightMil: 1 }, detail: "compact" };
+    const report = await run(api, params);
+    expect(report.threeH?.rows.map((r) => [r[3], r[9]])).toEqual([
+      [19, 3],
+      [2, 2]
+    ]);
+    const limited = await run(api, { ...params, limit: 1 });
+    expect(limited.threeH?.rows).toEqual(report.threeH?.rows.slice(0, 1));
+    expect(limited.threeH?.failingGroups).toBe(2);
+  });
+  it("limits missing references separately from ranked track pairs", async () => {
+    const api = board([
+      line,
+      { ...line, layer: 2 },
+      { ...line, layer: 2 },
+      { ...line, primitiveId: "worst", startX: 0 }
+    ]);
+    const r = await run(api, { detail: "compact", limit: 1 });
+    expect(r.tracks.map((t) => t.primitiveId)).toEqual(["worst"]);
+    expect(r.withoutReferenceCount).toBe(2);
+    expect(r.withoutReference).toHaveLength(1);
+  });
   it("captures selection and awaits one rebuild before fetching fresh fills", async () => {
     const api = board();
     const events: string[] = [];
@@ -94,7 +138,7 @@ describe("reference plane", () => {
       },
       pcb_PrimitivePoured: { getAll: () => [1, 16, 2].map((id) => ({ ...region, getState_Layer: () => id })) }
     };
-    const result = await getPcbPlaneClearance(api, { threeH: {} });
+    const result = await getPcbPlaneClearance(api, { threeH: {}, detail: "full" });
     expect(result.tracks.map((t) => [t.referenceLayer, t.heightMil])).toEqual([
       [1, 1],
       [16, 2]

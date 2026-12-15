@@ -42,10 +42,22 @@ describe("EasyEDA MCP server", () => {
     const context = await client.callTool({ name: "easyeda_get_context", arguments: { timeoutMs: 1234 } });
     expect(context.structuredContent).toEqual({ result: { documentName: "Test.Schematic", source: "test-editor" } });
     expect(calls).toEqual([{ method: "getContext", params: {}, timeoutMs: 1234 }]);
-    await client.callTool({ name: "easyeda_get_pcb_plane_clearance", arguments: { net: "CLK", threeH: {} } });
+    const clearance = await client.callTool({
+      name: "easyeda_get_pcb_plane_clearance",
+      arguments: { net: "CLK", threeH: {} }
+    });
+    expect(clearance.content).toEqual([{ type: "text", text: JSON.stringify(clearance.structuredContent) }]);
     expect(calls[1]).toEqual({
       method: "getPcbPlaneClearance",
-      params: { net: "CLK", rebuildCopper: true, stepMil: 1, selectedOnly: false, threeH: { relativeTolerance: 0.05 } },
+      params: {
+        net: "CLK",
+        detail: "compact",
+        limit: 10,
+        rebuildCopper: true,
+        stepMil: 1,
+        selectedOnly: false,
+        threeH: { relativeTolerance: 0.05 }
+      },
       timeoutMs: 60000
     });
     await client.callTool({ name: "easyeda_get_pcb_track_crossings", arguments: {} });

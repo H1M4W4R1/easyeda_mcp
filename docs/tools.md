@@ -599,7 +599,17 @@ Use `{}` for all PCB lines and arcs. Combine `selectedOnly: true`, `trackIds`, `
 
 Each centerline sample measures the shortest distance to a void minus half the track width, clamped to zero for contact, overlap or missing copper. Statistics include both endpoints per primitive and pool all samples across track/plane pairs. The maximum spacing defaults to 1 mil. Decrease it to resolve narrow gaps or extrema between samples. The tool rejects requests above two million samples. Tracks lacking a matching neighbor appear in `withoutReference`. Empty selections return null statistics.
 
-Omit `threeH` to disable the check. With `threeH: {}`, H is the total dielectric thickness between adjacent copper layers. Set `threeH.heightMil` to override it or supply it on editors without physical stackup data. The table contains every sample below 3 × H × (1 − relativeTolerance), with centerline coordinates in mil. The default tolerance is 5%. Use zero for a strict check.
+Omit `threeH` to disable the check. With `threeH: {}`, H is the total dielectric thickness between adjacent copper layers. Set `threeH.heightMil` to override it or supply it on editors without physical stackup data. Samples below 3 × H × (1 − relativeTolerance) fail. The default tolerance is 5%. Use zero for a strict check.
+
+The `detail` option controls output size without changing sampling or pooled statistics.
+
+| Mode | Output |
+| --- | --- |
+| `summary` | Statistics and counts only. Detail arrays are empty. |
+| `compact` (default) | Track/plane pairs with the smallest minimum clearance, the first IDs without a reference, and the lowest-clearance point of each reported run of consecutive 3H failures. The last column counts samples in that run. Each list has a separate cap of `limit` entries (default 10, range 1–100). |
+| `full` | Every track/plane pair, every ID without a reference and every failing sample with centerline coordinates in mil. Ignores the compact limit. |
+
+Compare list lengths with `trackPairs`, `withoutReferenceCount` and, when enabled, `threeH.failingGroups` or `threeH.failingSamples`. Runs never span different track primitives or reference layers. To inspect one finding in depth, use `detail: "full"` with `trackIds` and `referenceLayer`.
 
 ### `easyeda_get_pcb_layers`
 

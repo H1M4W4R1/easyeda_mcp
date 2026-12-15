@@ -27,6 +27,7 @@ export function hasExplicitMutationConfirmation(confirmation: string): boolean {
 }
 
 export type ReadToolConfig = {
+  compactText?: boolean;
   readOnlyHint?: boolean;
   name: string;
   title: string;
@@ -54,6 +55,10 @@ export function registerReadTool(server: McpServer, bridge: EditorClient, config
       try {
         const { timeoutMs, ...params } = args as Record<string, unknown> & { timeoutMs?: number };
         const result = await bridge.call(config.method, params, timeoutMs);
+        if (config.compactText) {
+          const structuredContent = { result };
+          return { content: [{ type: "text" as const, text: JSON.stringify(structuredContent) }], structuredContent };
+        }
         return ok(config.summary, {
           result
         });

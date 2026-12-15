@@ -126,7 +126,23 @@ function stats(values: number[]) {
     : null;
 }
 
+// Keep only the lowest scores, preserving input order for ties.
+function keepLowest<T>(items: T[], item: T, limit: number, score: (value: T) => number) {
+  if (!limit) return;
+  const value = score(item);
+  if (items.length === limit && score(items[limit - 1]) <= value) return;
+  let i = items.length;
+  while (i > 0 && score(items[i - 1]) > value) i--;
+  items.splice(i, 0, item);
+  if (items.length > limit) items.pop();
+}
+
 export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<string, any>) {
+  const { detail = "compact", limit = 10 } = params;
+  if (!["summary", "compact", "full"].includes(detail) || !Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw new Error("Invalid detail or limit");
+  const full = detail === "full";
+  const cap = detail === "summary" ? 0 : limit;
   const { referenceLayer, referenceNet, trackLayer, net, trackIds, selectedOnly, stepMil = 1, threeH } = params;
   const relativeTolerance = threeH?.relativeTolerance ?? 0.05;
   if (
@@ -185,9 +201,22 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
   }
   const indexes = new Map<number, ReturnType<typeof indexEdges>>();
   const withoutReference: string[] = [];
-  const all: number[] = [],
-    tracks = [],
-    rows = [];
+  const all: number[] = [];
+  const tracks: {
+    primitiveId: string;
+    net?: string;
+    layer: string | number;
+    referenceLayer: number;
+    heightMil?: number;
+    threshold?: number;
+    statistics: NonNullable<ReturnType<typeof stats>>;
+  }[] = [];
+  type Row = [string, string | undefined, string | number, number, number, number, number, number, number, number?];
+  const rows: Row[] = [];
+  let pairs = 0,
+    missing = 0,
+    failures = 0,
+    groups = 0;
   for (const [source, arc] of [
     [api.pcb_PrimitiveLine ?? api.pcb_PrimitiveTrack, false],
     [api.pcb_PrimitiveArc, true]
@@ -207,7 +236,10 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
       )
         continue;
       const neighbors = [...planes.keys()].filter((ref) => adjacent(Number(layer), ref));
-      if (!neighbors.length) withoutReference.push(id);
+      if (!neighbors.length) {
+        missing++;
+        if (full || withoutReference.length < cap) withoutReference.push(id);
+      }
       for (const ref of neighbors) {
         if (!indexes.has(ref)) indexes.set(ref, await readPlane(api, planes.get(ref)!, drills));
         const distance = indexes.get(ref)!;
@@ -220,21 +252,41 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
         if (!Number.isSafeInteger(n) || all.length + n + 1 > 2000000)
           throw new Error("Too many samples. Increase stepMil or narrow the selection.");
         const values: number[] = [];
+        let runLength = 0;
+        let worst: Row | undefined;
+        const finishRun = () => {
+          if (worst) {
+            worst[9] = runLength;
+            keepLowest(rows, worst, cap, (r) => r[5]);
+            worst = undefined;
+          }
+          runLength = 0;
+        };
         for (let i = 0; i <= n; i++) {
           const { x, y } = path.point(n ? i / n : 0);
           const gap = Math.max(0, -distance(x, y) - lineWidth / 2);
           all.push(gap);
-          values.push(gap);
-          if (gap < threshold) rows.push([id, track.net, layer, x, y, gap, ref, h, threshold]);
+          if (full || cap) values.push(gap);
+          if (gap < threshold) {
+            failures++;
+            if (runLength++ === 0) groups++;
+            if (full) rows.push([id, track.net, layer, x, y, gap, ref, h, threshold]);
+            else if (cap && (!worst || gap < worst[5])) worst = [id, track.net, layer, x, y, gap, ref, h, threshold];
+          } else if (runLength) finishRun();
         }
-        tracks.push({
+        finishRun();
+        pairs++;
+        if (!full && !cap) continue;
+        const entry = {
           primitiveId: id,
           net: track.net,
           layer,
           referenceLayer: ref,
           ...(threeH ? { heightMil: h, threshold } : {}),
-          statistics: stats(values)
-        });
+          statistics: stats(values)!
+        };
+        if (full) tracks.push(entry);
+        else keepLowest(tracks, entry, cap, (t) => t.statistics.min);
       }
     }
   }
@@ -245,6 +297,9 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
     referenceNet,
     stepMil,
     statistics: stats(all),
+    detail,
+    trackPairs: pairs,
+    withoutReferenceCount: missing,
     tracks,
     withoutReference,
     ...(threeH
@@ -252,7 +307,23 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
           threeH: {
             heightMil: threeH.heightMil,
             relativeTolerance,
-            columns: ["primitiveId", "net", "layer", "x", "y", "clearance", "referenceLayer", "heightMil", "threshold"],
+            failingSamples: failures,
+            failingGroups: groups,
+            columns:
+              !full && !cap
+                ? []
+                : [
+                    "primitiveId",
+                    "net",
+                    "layer",
+                    "x",
+                    "y",
+                    "clearance",
+                    "referenceLayer",
+                    "heightMil",
+                    "threshold",
+                    ...(full ? [] : ["samples"])
+                  ],
             rows
           }
         }
