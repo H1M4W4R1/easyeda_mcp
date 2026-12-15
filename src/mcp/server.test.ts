@@ -32,7 +32,7 @@ describe("EasyEDA MCP server", () => {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
-    expect((await client.listTools()).tools).toHaveLength(76);
+    expect((await client.listTools()).tools).toHaveLength(77);
     const live = await client.callTool({ name: "easyeda_live_status", arguments: {} });
     expect(live.structuredContent).toEqual({ status, bridgeEndpoint: editor.endpoint });
     const doctor = await client.callTool({ name: "easyeda_doctor", arguments: {} });
@@ -42,6 +42,12 @@ describe("EasyEDA MCP server", () => {
     const context = await client.callTool({ name: "easyeda_get_context", arguments: { timeoutMs: 1234 } });
     expect(context.structuredContent).toEqual({ result: { documentName: "Test.Schematic", source: "test-editor" } });
     expect(calls).toEqual([{ method: "getContext", params: {}, timeoutMs: 1234 }]);
+    await client.callTool({ name: "easyeda_get_pcb_plane_clearance", arguments: { net: "CLK", threeH: {} } });
+    expect(calls[1]).toEqual({
+      method: "getPcbPlaneClearance",
+      params: { net: "CLK", stepMil: 1, selectedOnly: false, threeH: { relativeTolerance: 0.05 } },
+      timeoutMs: 60000
+    });
   });
 
   it("lists EasyEDA tools and returns actionable disconnected status", async () => {

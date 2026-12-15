@@ -57,12 +57,14 @@
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",
+    "clipper-lib": "^6.4.2",
     "ws": "^8.22.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/client": "^2.4.0",
+    "@types/clipper-lib": "^6.4.0",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^22.15.21",
     "@types/ws": "^8.5.13",

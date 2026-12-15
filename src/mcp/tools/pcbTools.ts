@@ -7,6 +7,41 @@ import { DefaultTimeoutSchema, DocumentTargetSchema, registerReadTool } from "./
 
 export function registerPcbTools(server: McpServer, bridge: EditorClient): void {
   registerReadTool(server, bridge, {
+    name: "easyeda_get_pcb_plane_clearance",
+    title: "Measure track clearance to reference plane voids",
+    description:
+      "Sample lines and arcs against adjacent poured copper layers including voids and antipads. Rebuild pours first. Returns pooled and per-track statistics in mil. Supply threeH: {} to list failing samples using stackup thickness.",
+    method: "getPcbPlaneClearance",
+    inputSchema: {
+      referenceLayer: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("Restrict results to one physically adjacent copper layer."),
+      referenceNet: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe("Omit only for a single-net reference layer. Required for filtering named pours on mixed layers."),
+      trackLayer: z.number().int().positive().optional(),
+      selectedOnly: z.boolean().default(false),
+      net: z.string().trim().min(1).optional(),
+      trackIds: z.array(z.string().min(1)).min(1).optional(),
+      stepMil: z.number().positive().default(1),
+      threeH: z
+        .object({
+          heightMil: z.number().positive().optional().describe("Override dielectric distance in mil for all pairs."),
+          relativeTolerance: z.number().min(0).lt(1).default(0.05)
+        })
+        .optional(),
+      timeoutMs: DefaultTimeoutSchema.default(60_000)
+    },
+    summary: "Measured sampled PCB track-to-void clearances."
+  });
+
+  registerReadTool(server, bridge, {
     name: "easyeda_run_drc",
     title: "Run PCB Design Rule Check (DRC)",
     description:
