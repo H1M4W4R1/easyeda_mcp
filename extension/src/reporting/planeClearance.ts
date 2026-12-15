@@ -139,11 +139,27 @@ function keepLowest<T>(items: T[], item: T, limit: number, score: (value: T) => 
 
 export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<string, any>) {
   const { detail = "compact", limit = 10 } = params;
-  if (!["summary", "compact", "full"].includes(detail) || !Number.isInteger(limit) || limit < 1 || limit > 100)
+  if (
+    !["summary", "compact", "full", "violatingIds"].includes(detail) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > 100
+  )
     throw new Error("Invalid detail or limit");
   const full = detail === "full";
-  const cap = detail === "summary" ? 0 : limit;
-  const { referenceLayer, referenceNet, trackLayer, net, trackIds, selectedOnly, stepMil = 1, threeH } = params;
+  const cap = detail === "compact" ? limit : 0;
+  const violatingIds = new Set<string>();
+  const idsOnly = detail === "violatingIds";
+  const {
+    referenceLayer,
+    referenceNet,
+    trackLayer,
+    net,
+    trackIds,
+    selectedOnly,
+    stepMil = 1,
+    threeH = idsOnly ? {} : undefined
+  } = params;
   const relativeTolerance = threeH?.relativeTolerance ?? 0.05;
   if (
     (referenceLayer !== undefined && !copper(referenceLayer)) ||
@@ -213,7 +229,9 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
   }[] = [];
   type Row = [string, string | undefined, string | number, number, number, number, number, number, number, number?];
   const rows: Row[] = [];
-  let pairs = 0,
+  let samples = 0,
+    failingPairs = 0,
+    pairs = 0,
     missing = 0,
     failures = 0,
     groups = 0;
@@ -249,8 +267,10 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
           throw new Error("Missing dielectric thickness. Set threeH.heightMil.");
         const path = route(track, arc ? raw.getState_ArcAngle() : 0);
         const n = Math.ceil(path.length / stepMil);
-        if (!Number.isSafeInteger(n) || all.length + n + 1 > 2000000)
+        if (!Number.isSafeInteger(n) || samples + n + 1 > 2000000)
           throw new Error("Too many samples. Increase stepMil or narrow the selection.");
+        samples += n + 1;
+        const previousFailures = failures;
         const values: number[] = [];
         let runLength = 0;
         let worst: Row | undefined;
@@ -265,6 +285,13 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
         for (let i = 0; i <= n; i++) {
           const { x, y } = path.point(n ? i / n : 0);
           const gap = Math.max(0, -distance(x, y) - lineWidth / 2);
+          if (idsOnly) {
+            if (gap < threshold) {
+              violatingIds.add(id);
+              break;
+            }
+            continue;
+          }
           all.push(gap);
           if (full || cap) values.push(gap);
           if (gap < threshold) {
@@ -276,6 +303,8 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
         }
         finishRun();
         pairs++;
+        if (threeH && failures === previousFailures) continue;
+        if (threeH) failingPairs++;
         if (!full && !cap) continue;
         const entry = {
           primitiveId: id,
@@ -290,6 +319,7 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
       }
     }
   }
+  if (idsOnly) return [...violatingIds];
   return {
     unit: "mil",
     copperRebuilt,
@@ -308,6 +338,7 @@ export async function getPcbPlaneClearance(api: EasyEdaApi, params: Record<strin
             heightMil: threeH.heightMil,
             relativeTolerance,
             failingSamples: failures,
+            failingPairs,
             failingGroups: groups,
             columns:
               !full && !cap

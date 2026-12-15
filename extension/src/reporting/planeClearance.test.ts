@@ -29,13 +29,18 @@ function board(lines = [line], fills = [fill(outer)]) {
     pcb_SelectControl: { getAllSelectedPrimitives_PrimitiveId: () => ["a"] }
   };
 }
+async function report(api: Record<string, unknown>, params: Record<string, unknown>) {
+  const result = await getPcbPlaneClearance(api, params);
+  if (Array.isArray(result)) throw new Error("Expected a clearance report");
+  return result;
+}
 const run = (api: Record<string, unknown>, params = {}) =>
-  getPcbPlaneClearance(api, { referenceLayer: 2, detail: "full", ...params });
+  report(api, { referenceLayer: 2, detail: "full", ...params });
 describe("reference plane", () => {
   it("keeps pooled statistics and exact counts across detail levels", async () => {
     const api = board(Array.from({ length: 100 }, (_, i) => ({ ...line, primitiveId: String(i) })));
     const options = { threeH: { heightMil: 4 } };
-    const compact = await getPcbPlaneClearance(api, options);
+    const compact = await report(api, options);
     const full = await run(api, options);
     const summary = await run(api, { ...options, detail: "summary" });
     expect(full.threeH?.rows).toHaveLength(500);
@@ -138,7 +143,10 @@ describe("reference plane", () => {
       },
       pcb_PrimitivePoured: { getAll: () => [1, 16, 2].map((id) => ({ ...region, getState_Layer: () => id })) }
     };
-    const result = await getPcbPlaneClearance(api, { threeH: {}, detail: "full" });
+    expect(await getPcbPlaneClearance(api, { detail: "violatingIds" })).toEqual(["a"]);
+    const oneSide = await report(api, { threeH: { heightMil: 0.1 }, detail: "full" });
+    expect(oneSide.tracks).toEqual([]);
+    const result = await report(api, { threeH: {}, detail: "full" });
     expect(result.tracks.map((t) => [t.referenceLayer, t.heightMil])).toEqual([
       [1, 1],
       [16, 2]
@@ -148,7 +156,29 @@ describe("reference plane", () => {
     await expect(run(api, { trackLayer: 1 })).rejects.toThrow(/adjacent/);
   });
   it("requires H if stackup thickness is unavailable", async () => {
+    await expect(getPcbPlaneClearance(board(), { detail: "violatingIds" })).rejects.toThrow(/heightMil/);
     await expect(run(board(), { threeH: {} })).rejects.toThrow(/heightMil/);
+  });
+  it("returns unique IDs without limiting or including passing tracks", async () => {
+    const api = board([
+      { ...line, endX: 19 },
+      { ...line, primitiveId: "pass", startX: 7 },
+      { ...line, primitiveId: "b" }
+    ]);
+    const params = { detail: "violatingIds", limit: 1, threeH: { heightMil: 1 } };
+    expect(await getPcbPlaneClearance(api, params)).toEqual(["a", "b"]);
+    expect(await getPcbPlaneClearance(api, { ...params, selectedOnly: true })).toEqual(["a"]);
+    expect(await getPcbPlaneClearance(api, { ...params, trackIds: ["pass"] })).toEqual([]);
+  });
+  it.each(["full", "compact"])("excludes passing pairs only from the %s track list", async (detail) => {
+    const api = board([line, { ...line, primitiveId: "pass", startX: 4 }]);
+    const baseline = await run(api, { detail });
+    const result = await run(api, { detail, threeH: { heightMil: 1, relativeTolerance: 0 } });
+    expect(baseline.tracks).toHaveLength(2);
+    expect(result.tracks.map((t) => t.primitiveId)).toEqual(["a"]);
+    expect(result.statistics).toEqual(baseline.statistics);
+    expect(result.trackPairs).toBe(2);
+    expect(result.threeH?.failingPairs).toBe(1);
   });
   it("subtracts through drills even without a separate antipad", async () => {
     const api = {

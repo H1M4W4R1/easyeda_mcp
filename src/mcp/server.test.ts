@@ -23,6 +23,8 @@ describe("EasyEDA MCP server", () => {
       getStatus: () => status,
       async call(method, params, timeoutMs) {
         calls.push({ method, params, timeoutMs });
+        if (method === "getPcbPlaneClearance" && (params as { detail?: string }).detail === "violatingIds")
+          return ["e1042"];
         return { documentName: "Test.Schematic", source: "test-editor" };
       }
     };
@@ -62,6 +64,12 @@ describe("EasyEDA MCP server", () => {
     });
     await client.callTool({ name: "easyeda_get_pcb_track_crossings", arguments: {} });
     expect(calls[2]).toMatchObject({ method: "getPcbTrackCrossings", params: {} });
+    const ids = await client.callTool({
+      name: "easyeda_get_pcb_plane_clearance",
+      arguments: { detail: "violatingIds" }
+    });
+    expect(ids.structuredContent).toEqual({ result: ["e1042"] });
+    expect(ids.content).toEqual([{ type: "text", text: '{"result":["e1042"]}' }]);
   });
 
   it("lists EasyEDA tools and returns actionable disconnected status", async () => {

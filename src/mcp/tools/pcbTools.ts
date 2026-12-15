@@ -43,10 +43,10 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
       trackIds: z.array(z.string().min(1)).min(1).optional(),
       rebuildCopper: z.boolean().default(true).describe("Rebuild all pours on the active PCB before sampling."),
       detail: z
-        .enum(["summary", "compact", "full"])
+        .enum(["summary", "compact", "full", "violatingIds"])
         .default("compact")
         .describe(
-          "Summary totals only, compact lowest clearances and grouped 3H failures, full all tracks and failing samples."
+          "violatingIds enables 3H and returns only unique failing track IDs, uncapped. Summary totals only, compact ranked tracks and grouped failures, full all details. With 3H, track lists include only failing pairs."
         ),
       limit: z.number().int().min(1).max(100).default(10).describe("Maximum entries per compact list."),
       stepMil: z.number().positive().default(1),
