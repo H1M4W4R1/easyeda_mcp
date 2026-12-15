@@ -10,9 +10,20 @@ export function registerPcbTools(server: McpServer, bridge: EditorClient): void 
     name: "easyeda_get_pcb_track_crossings",
     title: "Analyze PCB track crossings",
     description:
-      "Find projected line and arc centerline crossings on adjacent copper layers, including endpoints and same-net pairs. Returns track IDs, nets, layers, position in mil and acute or right angle grouped by nearest 5 degrees (minimum 5). Excludes tangencies and overlaps.",
+      'Analyze projected line and arc crossings on adjacent copper layers. Start with {} for counts by nearest 5 degrees (minimum 5). Then inspect shallow crossings with {"mode":"details","maxAngle":30,"limit":20}. Narrow by net or layer as needed. Rows are sorted by increasing angle, coordinates in mil. While hasMore, keep filters and advance offset by rows returned. Includes endpoints, excludes tangencies and overlaps.',
     method: "getPcbTrackCrossings",
-    inputSchema: { timeoutMs: DefaultTimeoutSchema },
+    compactText: true,
+    inputSchema: {
+      mode: z.enum(["summary", "details"]).default("summary"),
+      minAngle: z.number().min(0).max(90).default(0).describe("Inclusive minimum actual angle in degrees."),
+      maxAngle: z.number().min(0).max(90).default(90).describe("Inclusive maximum actual angle in degrees."),
+      net: z.string().trim().min(1).optional().describe("Exact net name on either track."),
+      layer: z.number().int().positive().optional().describe("Copper layer ID on either track."),
+      excludeSameNet: z.boolean().default(true).describe("Skip pairs sharing a known net."),
+      limit: z.number().int().positive().default(50).describe("Maximum rows per details page."),
+      offset: z.number().int().nonnegative().default(0).describe("Number of matching rows to skip in details."),
+      timeoutMs: DefaultTimeoutSchema
+    },
     summary: "Analyzed adjacent-layer PCB track crossings."
   });
 

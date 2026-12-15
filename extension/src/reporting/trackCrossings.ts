@@ -82,8 +82,30 @@ function tangent(s: Shape, p: Point) {
   return normal(r);
 }
 
-type Crossing = { angleDeg: number; position: Point; tracks: Shape["ref"][] };
-export async function getPcbTrackCrossings(api: EasyEdaApi) {
+type Options = {
+  mode?: "summary" | "details";
+  minAngle?: number;
+  maxAngle?: number;
+  net?: string;
+  layer?: number;
+  excludeSameNet?: boolean;
+  limit?: number;
+  offset?: number;
+};
+type Crossing = { angleDeg: number; position: Point; a: Shape["ref"]; b: Shape["ref"] };
+const compareId = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+export async function getPcbTrackCrossings(api: EasyEdaApi, options: Options = {}) {
+  const {
+    mode = "summary",
+    minAngle = 0,
+    maxAngle = 90,
+    net,
+    layer,
+    excludeSameNet = true,
+    limit = 50,
+    offset = 0
+  } = options;
+  if (minAngle > maxAngle) throw new Error("minAngle must not exceed maxAngle");
   const { layers } = await stackup(api);
   const byLayer = new Map<number, Shape[]>();
   for (const l of layers) if (l.kind === "copper") byLayer.set(l.layerId, []);
@@ -107,7 +129,9 @@ export async function getPcbTrackCrossings(api: EasyEdaApi) {
       else skippedInvalid++;
     }
   }
-  const bins = new Map<number, Crossing[]>();
+  const angles: Record<number, number> = {};
+  const hits: Crossing[] = [];
+  let matched = 0;
   const stack = [...byLayer.values()];
   for (let i = 1; i < stack.length; i++) {
     // Sweep x, retaining only overlapping bounds on the opposite layer.
@@ -124,24 +148,56 @@ export async function getPcbTrackCrossings(api: EasyEdaApi) {
         }
         if (other.top < s.bottom - eps || other.bottom > s.top + eps) continue;
         const [a, b] = side ? [other, s] : [s, other];
+        if (excludeSameNet && a.ref.net && a.ref.net === b.ref.net) continue;
+        const matchesPair =
+          (!net || a.ref.net === net || b.ref.net === net) &&
+          (layer === undefined || a.ref.layer === layer || b.ref.layer === layer);
         for (const position of candidates(a, b)) {
           const u = tangent(a, position),
             v = tangent(b, position);
           if (!u || !v) continue;
           const angleDeg = (Math.atan2(Math.abs(cross(u, v)), Math.abs(dot(u, v))) * 180) / Math.PI;
           if (!(angleDeg > 1e-10)) continue;
-          const key = Math.max(5, Math.round(angleDeg / 5 + 1e-12) * 5);
-          const group = bins.get(key) ?? [];
-          group.push({ angleDeg, position, tracks: [a.ref, b.ref] });
-          bins.set(key, group);
           total++;
+          if (!matchesPair || angleDeg < minAngle - 1e-12 || angleDeg > maxAngle + 1e-12) continue;
+          matched++;
+          if (mode === "details") hits.push({ angleDeg, position, a: a.ref, b: b.ref });
+          else {
+            const key = Math.max(5, Math.round(angleDeg / 5 + 1e-12) * 5);
+            angles[key] = (angles[key] ?? 0) + 1;
+          }
         }
       }
     }
   }
+  const counts = { total, matched, skippedInvalid };
+  if (mode === "summary") return { ...counts, angles };
+  // Break ties independently of the editor's primitive enumeration order.
+  hits.sort(
+    (x, y) =>
+      x.angleDeg - y.angleDeg ||
+      compareId(x.a.primitiveId, y.a.primitiveId) ||
+      compareId(x.b.primitiveId, y.b.primitiveId) ||
+      x.position.x - y.position.x ||
+      x.position.y - y.position.y
+  );
+  const rows = hits
+    .slice(offset, offset + limit)
+    .map(({ angleDeg, position, a, b }) => [
+      Number(angleDeg.toFixed(2)),
+      Number(position.x.toFixed(3)),
+      Number(position.y.toFixed(3)),
+      a.primitiveId,
+      a.net ?? null,
+      a.layer,
+      b.primitiveId,
+      b.net ?? null,
+      b.layer
+    ]);
   return {
-    total,
-    skippedInvalid,
-    groups: [...bins].sort(([a], [b]) => a - b).map(([angleDeg, crossings]) => ({ angleDeg, crossings }))
+    ...counts,
+    columns: ["angle", "x", "y", "idA", "netA", "layerA", "idB", "netB", "layerB"],
+    rows,
+    hasMore: offset + rows.length < matched
   };
 }

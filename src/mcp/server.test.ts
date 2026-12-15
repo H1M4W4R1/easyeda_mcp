@@ -67,8 +67,37 @@ describe("EasyEDA MCP server", () => {
       },
       timeoutMs: 60000
     });
-    await client.callTool({ name: "easyeda_get_pcb_track_crossings", arguments: {} });
-    expect(calls[2]).toMatchObject({ method: "getPcbTrackCrossings", params: {} });
+    const name = "easyeda_get_pcb_track_crossings";
+    expect(tools.find((tool) => tool.name === name)?.description).toMatch(/Start with.*details.*offset/);
+    const summary = await client.callTool({ name, arguments: {} });
+    expect(summary.content).toEqual([{ type: "text", text: JSON.stringify(summary.structuredContent) }]);
+    expect(calls[2]).toMatchObject({
+      method: "getPcbTrackCrossings",
+      params: { mode: "summary", minAngle: 0, maxAngle: 90, excludeSameNet: true, limit: 50, offset: 0 }
+    });
+    const params = {
+      mode: "details",
+      net: "CLK",
+      layer: 2,
+      minAngle: 5,
+      maxAngle: 30,
+      limit: 4,
+      offset: 8,
+      excludeSameNet: false
+    };
+    await client.callTool({ name, arguments: params });
+    expect(calls[3].params).toEqual(params);
+    for (const args of [
+      { mode: "raw" },
+      { limit: 0 },
+      { offset: -1 },
+      { maxAngle: 91 },
+      { minAngle: -1 },
+      { layer: 1.5 },
+      { net: " " }
+    ])
+      expect((await client.callTool({ name, arguments: args })).isError).toBe(true);
+    expect(calls).toHaveLength(4);
     const ids = await client.callTool({
       name: "easyeda_get_pcb_plane_clearance",
       arguments: { detail: "violatingIds" }

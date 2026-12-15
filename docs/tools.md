@@ -580,7 +580,44 @@ Executes the native EasyEDA Pro PCB Design Rule Check (DRC) against the active b
 
 ### `easyeda_get_pcb_track_crossings`
 
-Call with `{}` to scan projected line and arc centerlines on consecutive copper layers in stackup order. Optional `timeoutMs`. The report contains `total`, `skippedInvalid` and ascending nonempty `groups`. Each group has `angleDeg` (nearest 5°, ties up, minimum 5°) and `crossings`. Each crossing includes the unrounded smaller tangent angle `angleDeg`, `position` in mil (x, y) and two `tracks` with primitiveId, layer and optional net. Endpoint crossings and same-net pairs count per primitive pair. Tangencies and collinear overlaps are excluded. This geometric report does not estimate electrical coupling.
+Analyze projected line and arc centerlines on consecutive copper layers in stackup order. An empty copper layer still separates its neighbors. Endpoint crossings count per primitive pair. Tangencies and collinear overlaps are excluded. This is a geometric check and does not predict electrical coupling.
+
+#### Suggested workflow
+
+1. Call with `{}` (default `mode: "summary"`) to see counts without individual crossings. Only populated bins appear. The smaller angle between tangents is grouped to the nearest 5° from 5° through 90°, with ties rounded up.
+2. Request a small page of shallow crossings with `{"mode":"details","maxAngle":30,"limit":20}`. Narrow by net or layer when investigating a particular signal.
+3. While `hasMore` is true and more rows are needed, add the returned row count to `offset` and keep the same filters. Each call rescans the active board. Restart at offset 0 after edits.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `mode` | `summary` | Histogram or `details` table |
+| `minAngle`, `maxAngle` | 0, 90 | Inclusive degrees before rounding or grouping. Minimum must not exceed maximum. |
+| `net` | All | Exact case-sensitive net name on either track |
+| `layer` | All | Positive copper layer ID on either track |
+| `excludeSameNet` | true | Skip pairs sharing a known net. Unnamed tracks remain eligible. |
+| `limit`, `offset` | 50, 0 | Positive page size and nonnegative number of matches to skip, details only |
+| `timeoutMs` | 10000 | Bridge timeout in milliseconds |
+
+Both modes return `total` after the same-net rule, `matched` after all filters and before pagination, and `skippedInvalid` counting invalid primitives. Net and layer can match different tracks in a pair. A 30° bin can include angles above 30°, so `maxAngle: 30` can exclude some of that bin.
+
+Example summary and first details page for the same board with `maxAngle: 30` and `limit: 1` (showing the inner `result` objects):
+
+```json
+{"total":12,"matched":2,"skippedInvalid":0,"angles":{"10":1,"25":1}}
+```
+
+```json
+{
+  "total": 12,
+  "matched": 2,
+  "skippedInvalid": 0,
+  "columns": ["angle", "x", "y", "idA", "netA", "layerA", "idB", "netB", "layerB"],
+  "rows": [[9.81, 1200.125, 830.5, "e1234", "CLK", 1, "e4321", "D+", 2]],
+  "hasMore": true
+}
+```
+
+Rows sort by increasing unrounded angle, then primitive IDs and position. A precedes B in stackup order. Angles are rounded to two decimal places and coordinates in mil to three. Missing net names appear as `null`.
 
 ### `easyeda_get_pcb_plane_clearance`
 

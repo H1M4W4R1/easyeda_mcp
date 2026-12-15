@@ -812,7 +812,7 @@ export function createPcbHandlers(api: () => EasyEdaApi): Record<string, RpcHand
   return {
     runDrc,
     getPcbLayers,
-    getPcbTrackCrossings: () => getPcbTrackCrossings(api()),
+    getPcbTrackCrossings: (params) => getPcbTrackCrossings(api(), params),
     getPcbPlaneClearance: (params) => getPcbPlaneClearance(api(), params),
     getRoutingStatus,
     listPcbComponents,
